@@ -1,0 +1,24 @@
+spring:
+  datasource:
+    url: jdbc:h2:mem:testdb
+    driverClassName: org.h2.Driver
+    username: sa
+    password: password
+  jpa:
+    database-platform: org.hibernate.dialect.H2Dialect
+    hibernate:
+      ddl-auto: create-drop
+  flyway:
+    enabled: false
+
+logging:
+  level:
+    root: WARN
+
+app:
+  cors:
+    allowed-origins: "*"
+  jwt:
+    secret: testSecretKeyThatIsAtLeast256BitsLongForHMACSHA256Algo
+    access-token-expiry: 900000
+    refresh-token-expiry: 604800000

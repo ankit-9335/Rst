@@ -1,0 +1,22 @@
+spring:
+  datasource:
+    url: jdbc:mysql://localhost:3306/dalchini_dev
+    username: ${DATABASE_USERNAME:root}
+    password: ${DATABASE_PASSWORD:root}
+  jpa:
+    show-sql: true
+    hibernate:
+      ddl-auto: validate
+
+logging:
+  level:
+    com.dalchini: DEBUG
+    org.springframework.security: INFO
+
+app:
+  cors:
+    allowed-origins: http://localhost:5173
+  jwt:
+    secret: ${JWT_SECRET:devSecretKeyThatIsAtLeast256BitsLongForHMACSHA256Algo}
+    access-token-expiry: 900000
+    refresh-token-expiry: 604800000
