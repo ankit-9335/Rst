@@ -21,7 +21,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const token = localStorage.getItem('token');
     if (token) {
       api.get('/auth/me').then(res => {
-        setUser(res.data);
+        setUser(res.data.data);
       }).catch(() => {
         localStorage.removeItem('token');
       }).finally(() => {
@@ -34,19 +34,23 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const login = async (data: any) => {
     const res = await api.post('/auth/login', data);
-    localStorage.setItem('token', res.data.token);
-    setUser(res.data.user);
+    localStorage.setItem('token', res.data.data.accessToken);
+    setUser(res.data.data.user);
   };
 
   const register = async (data: any) => {
     const res = await api.post('/auth/register', data);
-    localStorage.setItem('token', res.data.token);
-    setUser(res.data.user);
+    localStorage.setItem('token', res.data.data.accessToken);
+    setUser(res.data.data.user);
   };
 
-  const logout = () => {
-    localStorage.removeItem('token');
-    setUser(null);
+  const logout = async () => {
+    try {
+      await api.post('/auth/logout');
+    } finally {
+      localStorage.removeItem('token');
+      setUser(null);
+    }
   };
 
   return (
