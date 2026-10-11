@@ -1,0 +1,412 @@
+package com.dalchini.order.service;
+
+import com.dalchini.address.entity.Address;
+import com.dalchini.address.repository.AddressRepository;
+import com.dalchini.cart.entity.Cart;
+import com.dalchini.cart.entity.CartItem;
+import com.dalchini.cart.entity.CartItemAddon;
+import com.dalchini.cart.repository.CartRepository;
+import com.dalchini.common.exception.BadRequestException;
+import com.dalchini.common.exception.ResourceNotFoundException;
+import com.dalchini.common.util.MoneyUtil;
+import com.dalchini.order.dto.*;
+import com.dalchini.order.entity.*;
+import com.dalchini.order.repository.OrderRepository;
+import com.dalchini.restaurant.entity.Restaurant;
+import com.dalchini.restaurant.repository.RestaurantRepository;
+import com.dalchini.security.SecurityUser;
+import com.dalchini.user.entity.User;
+import com.dalchini.user.repository.UserRepository;
+import lombok.RequiredArgsConstructor;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+import java.util.*;
+import java.util.stream.Collectors;
+
+@Service
+@RequiredArgsConstructor
+public class OrderServiceImpl implements OrderService {
+
+    private final OrderRepository orderRepository;
+    private final CartRepository cartRepository;
+    private final AddressRepository addressRepository;
+    private final RestaurantRepository restaurantRepository;
+    private final UserRepository userRepository;
+
+    // Valid state transitions: from -> set of allowed next states
+    private static final Map<OrderStatus, Set<OrderStatus>> VALID_TRANSITIONS = Map.of(
+            OrderStatus.PENDING, Set.of(OrderStatus.CONFIRMED, OrderStatus.CANCELLED),
+            OrderStatus.CONFIRMED, Set.of(OrderStatus.PREPARING, OrderStatus.CANCELLED),
+            OrderStatus.PREPARING, Set.of(OrderStatus.READY_FOR_PICKUP, OrderStatus.CANCELLED),
+            OrderStatus.READY_FOR_PICKUP, Set.of(OrderStatus.PICKED_UP, OrderStatus.OUT_FOR_DELIVERY, OrderStatus.CANCELLED),
+            OrderStatus.PICKED_UP, Set.of(OrderStatus.DELIVERED),
+            OrderStatus.OUT_FOR_DELIVERY, Set.of(OrderStatus.DELIVERED, OrderStatus.CANCELLED)
+    );
+
+    @Override
+    @Transactional
+    public OrderResponse createOrder(OrderRequest request) {
+        Long userId = getCurrentUserId();
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new ResourceNotFoundException("User not found"));
+
+        Cart cart = cartRepository.findByUserId(userId)
+                .orElseThrow(() -> new BadRequestException("Cart is empty"));
+
+        if (cart.getItems().isEmpty()) {
+            throw new BadRequestException("Cart is empty");
+        }
+
+        Restaurant restaurant = cart.getRestaurant();
+        if (restaurant == null) {
+            restaurant = cart.getItems().get(0).getFood().getRestaurant();
+        }
+
+        if (!restaurant.isOpen() || !restaurant.isAcceptingOrders()) {
+            throw new BadRequestException("Restaurant is not accepting orders right now");
+        }
+
+        // Build delivery address snapshot
+        String addressSnapshot = null;
+        if (request.getOrderType() == OrderType.DELIVERY) {
+            if (request.getAddressId() == null) {
+                throw new BadRequestException("Delivery address is required for delivery orders");
+            }
+            Address address = addressRepository.findByIdAndUserId(request.getAddressId(), userId)
+                    .orElseThrow(() -> new ResourceNotFoundException("Address not found"));
+            addressSnapshot = buildAddressSnapshot(address);
+        }
+
+        // Calculate totals from cart
+        BigDecimal subtotal = BigDecimal.ZERO;
+        List<OrderItem> orderItems = new ArrayList<>();
+
+        for (CartItem cartItem : cart.getItems()) {
+            BigDecimal unitPrice = cartItem.getFood().getBasePrice();
+
+            // Add variant price
+            if (cartItem.getFoodVariant() != null) {
+                unitPrice = unitPrice.add(cartItem.getFoodVariant().getPrice());
+            }
+
+            // Add addon prices
+            BigDecimal addonsTotal = BigDecimal.ZERO;
+            for (CartItemAddon cia : cartItem.getAddons()) {
+                addonsTotal = addonsTotal.add(cia.getFoodAddon().getPrice());
+            }
+            unitPrice = unitPrice.add(addonsTotal);
+
+            // Apply discount
+            BigDecimal discountPct = cartItem.getFood().getDiscountPercent() != null
+                    ? cartItem.getFood().getDiscountPercent() : BigDecimal.ZERO;
+            BigDecimal effectivePrice = MoneyUtil.applyDiscount(unitPrice, discountPct);
+
+            BigDecimal itemTotal = effectivePrice.multiply(new BigDecimal(cartItem.getQuantity()));
+            subtotal = subtotal.add(itemTotal);
+
+            // Build OrderItem
+            OrderItem orderItem = new OrderItem();
+            orderItem.setFood(cartItem.getFood());
+            orderItem.setFoodNameSnapshot(cartItem.getFood().getName());
+            orderItem.setVariantNameSnapshot(
+                    cartItem.getFoodVariant() != null ? cartItem.getFoodVariant().getName() : null);
+            orderItem.setUnitPriceSnapshot(effectivePrice);
+            orderItem.setDiscountPercentSnapshot(discountPct);
+            orderItem.setQuantity(cartItem.getQuantity());
+            orderItem.setItemTotal(itemTotal);
+            orderItem.setSpecialInstructions(cartItem.getSpecialInstructions());
+
+            // Build OrderItemAddons
+            List<OrderItemAddon> orderAddons = cartItem.getAddons().stream().map(cia -> {
+                OrderItemAddon oia = new OrderItemAddon();
+                oia.setOrderItem(orderItem);
+                oia.setAddonNameSnapshot(cia.getFoodAddon().getName());
+                oia.setAddonPriceSnapshot(cia.getFoodAddon().getPrice());
+                return oia;
+            }).collect(Collectors.toList());
+            orderItem.setAddons(orderAddons);
+
+            orderItems.add(orderItem);
+        }
+
+        BigDecimal deliveryFee = request.getOrderType() == OrderType.DELIVERY
+                ? restaurant.getDeliveryFee() : BigDecimal.ZERO;
+        BigDecimal taxAmount = MoneyUtil.calculateTaxComponent(subtotal, restaurant.getTaxRatePercent());
+
+        // MRP is tax-inclusive, so total = subtotal + deliveryFee
+        BigDecimal totalAmount = subtotal.add(deliveryFee);
+
+        // Validate minimum order
+        if (subtotal.compareTo(restaurant.getMinOrderAmount()) < 0) {
+            throw new BadRequestException(
+                    "Minimum order amount is ₹" + restaurant.getMinOrderAmount().toPlainString());
+        }
+
+        // Create order
+        Order order = new Order();
+        order.setOrderNumber(generateOrderNumber());
+        order.setStatus(OrderStatus.PENDING);
+        order.setOrderType(request.getOrderType());
+        order.setDeliveryAddressSnapshot(addressSnapshot);
+        order.setSubtotal(subtotal);
+        order.setDiscountAmount(BigDecimal.ZERO);
+        order.setTaxAmount(taxAmount);
+        order.setDeliveryFee(deliveryFee);
+        order.setTotalAmount(totalAmount);
+        order.setSpecialInstructions(request.getSpecialInstructions());
+        order.setPlacedAt(LocalDateTime.now());
+        order.setUser(user);
+        order.setRestaurant(restaurant);
+
+        // Set items -> order reference
+        for (OrderItem item : orderItems) {
+            item.setOrder(order);
+        }
+        order.setItems(orderItems);
+
+        Order savedOrder = orderRepository.save(order);
+
+        // Create initial status history
+        OrderStatusHistory history = OrderStatusHistory.builder()
+                .order(savedOrder)
+                .previousStatus(null)
+                .newStatus(OrderStatus.PENDING)
+                .changedByRole("CUSTOMER")
+                .changedBy(user)
+                .notes("Order placed")
+                .build();
+        savedOrder.getStatusHistory().add(history);
+        savedOrder = orderRepository.save(savedOrder);
+
+        // Clear the cart
+        cart.getItems().clear();
+        cart.setRestaurant(null);
+        cartRepository.save(cart);
+
+        return mapToResponse(savedOrder);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public OrderResponse getOrderById(Long id) {
+        Order order = orderRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Order not found"));
+
+        // Ensure the user can access this order
+        Long userId = getCurrentUserId();
+        SecurityUser securityUser = getSecurityUser();
+        boolean isOwnerOrAdmin = securityUser.getAuthorities().stream()
+                .anyMatch(a -> a.getAuthority().equals("ROLE_OWNER") || a.getAuthority().equals("ROLE_ADMIN"));
+
+        if (!order.getUser().getId().equals(userId) && !isOwnerOrAdmin) {
+            throw new ResourceNotFoundException("Order not found");
+        }
+
+        return mapToResponse(order);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<OrderResponse> getUserOrders() {
+        Long userId = getCurrentUserId();
+        return orderRepository.findByUserIdOrderByCreatedAtDesc(userId).stream()
+                .map(this::mapToResponse)
+                .collect(Collectors.toList());
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<OrderResponse> getRestaurantOrders(OrderStatus status) {
+        Restaurant restaurant = restaurantRepository.findAll().stream().findFirst()
+                .orElseThrow(() -> new ResourceNotFoundException("Restaurant not found"));
+
+        List<Order> orders;
+        if (status != null) {
+            orders = orderRepository.findByRestaurantIdAndStatusOrderByCreatedAtDesc(
+                    restaurant.getId(), status,
+                    org.springframework.data.domain.Pageable.unpaged()).getContent();
+        } else {
+            orders = orderRepository.findByRestaurantIdOrderByCreatedAtDesc(
+                    restaurant.getId(),
+                    org.springframework.data.domain.Pageable.unpaged()).getContent();
+        }
+
+        return orders.stream().map(this::mapToResponse).collect(Collectors.toList());
+    }
+
+    @Override
+    @Transactional
+    public OrderResponse updateOrderStatus(Long orderId, OrderStatusUpdateRequest request) {
+        Order order = orderRepository.findById(orderId)
+                .orElseThrow(() -> new ResourceNotFoundException("Order not found"));
+
+        OrderStatus currentStatus = order.getStatus();
+        OrderStatus newStatus = request.getStatus();
+
+        // Validate transition
+        Set<OrderStatus> allowed = VALID_TRANSITIONS.get(currentStatus);
+        if (allowed == null || !allowed.contains(newStatus)) {
+            throw new BadRequestException(
+                    "Cannot transition from " + currentStatus + " to " + newStatus);
+        }
+
+        OrderStatus previousStatus = order.getStatus();
+        order.setStatus(newStatus);
+
+        // Set timestamps
+        switch (newStatus) {
+            case CONFIRMED -> order.setConfirmedAt(LocalDateTime.now());
+            case DELIVERED -> order.setDeliveredAt(LocalDateTime.now());
+            case CANCELLED -> order.setCancelledAt(LocalDateTime.now());
+            default -> { /* no special timestamp */ }
+        }
+
+        SecurityUser securityUser = getSecurityUser();
+        User changer = userRepository.findById(securityUser.getId()).orElse(null);
+
+        OrderStatusHistory history = OrderStatusHistory.builder()
+                .order(order)
+                .previousStatus(previousStatus)
+                .newStatus(newStatus)
+                .changedByRole(securityUser.getAuthorities().iterator().next().getAuthority())
+                .changedBy(changer)
+                .notes(request.getNotes())
+                .build();
+        order.getStatusHistory().add(history);
+
+        return mapToResponse(orderRepository.save(order));
+    }
+
+    @Override
+    @Transactional
+    public OrderResponse cancelOrder(Long orderId, String reason) {
+        Order order = orderRepository.findById(orderId)
+                .orElseThrow(() -> new ResourceNotFoundException("Order not found"));
+
+        Long userId = getCurrentUserId();
+        SecurityUser securityUser = getSecurityUser();
+        boolean isOwnerOrAdmin = securityUser.getAuthorities().stream()
+                .anyMatch(a -> a.getAuthority().equals("ROLE_OWNER") || a.getAuthority().equals("ROLE_ADMIN"));
+
+        // Customers can cancel only PENDING orders
+        if (order.getUser().getId().equals(userId) && !isOwnerOrAdmin) {
+            if (order.getStatus() != OrderStatus.PENDING) {
+                throw new BadRequestException("You can only cancel pending orders. Please contact the restaurant.");
+            }
+        }
+
+        // Owners/Admins can cancel up to PREPARING
+        Set<OrderStatus> cancellableByOwner = Set.of(
+                OrderStatus.PENDING, OrderStatus.CONFIRMED, OrderStatus.PREPARING);
+        if (isOwnerOrAdmin && !cancellableByOwner.contains(order.getStatus())) {
+            throw new BadRequestException("This order can no longer be cancelled");
+        }
+
+        OrderStatus previousStatus = order.getStatus();
+        order.setStatus(OrderStatus.CANCELLED);
+        order.setCancelledAt(LocalDateTime.now());
+        order.setCancellationReason(reason);
+
+        User changer = userRepository.findById(securityUser.getId()).orElse(null);
+        order.setCancelledBy(changer);
+
+        OrderStatusHistory history = OrderStatusHistory.builder()
+                .order(order)
+                .previousStatus(previousStatus)
+                .newStatus(OrderStatus.CANCELLED)
+                .changedByRole(securityUser.getAuthorities().iterator().next().getAuthority())
+                .changedBy(changer)
+                .notes("Cancelled: " + (reason != null ? reason : "No reason provided"))
+                .build();
+        order.getStatusHistory().add(history);
+
+        return mapToResponse(orderRepository.save(order));
+    }
+
+    // --- Helpers ---
+
+    private String generateOrderNumber() {
+        return "ORD-" + System.currentTimeMillis() + "-" + 
+                UUID.randomUUID().toString().substring(0, 4).toUpperCase();
+    }
+
+    private String buildAddressSnapshot(Address address) {
+        return String.format(
+                "{\"label\":\"%s\",\"recipientName\":\"%s\",\"phone\":\"%s\",\"addressLine1\":\"%s\","
+                + "\"addressLine2\":\"%s\",\"area\":\"%s\",\"city\":\"%s\",\"state\":\"%s\","
+                + "\"postalCode\":\"%s\",\"landmark\":\"%s\"}",
+                nullSafe(address.getLabel()), nullSafe(address.getRecipientName()),
+                nullSafe(address.getPhone()), nullSafe(address.getAddressLine1()),
+                nullSafe(address.getAddressLine2()), nullSafe(address.getArea()),
+                nullSafe(address.getCity()), nullSafe(address.getState()),
+                nullSafe(address.getPostalCode()), nullSafe(address.getLandmark()));
+    }
+
+    private String nullSafe(String val) {
+        return val != null ? val.replace("\"", "\\\"") : "";
+    }
+
+    private Long getCurrentUserId() {
+        return getSecurityUser().getId();
+    }
+
+    private SecurityUser getSecurityUser() {
+        Object principal = SecurityContextHolder.getContext().getAuthentication().getPrincipal();
+        if (principal instanceof SecurityUser) {
+            return (SecurityUser) principal;
+        }
+        throw new IllegalStateException("User not authenticated");
+    }
+
+    private OrderResponse mapToResponse(Order order) {
+        List<OrderItemResponse> items = order.getItems().stream().map(item ->
+                OrderItemResponse.builder()
+                        .id(item.getId())
+                        .foodId(item.getFood().getId())
+                        .foodName(item.getFoodNameSnapshot())
+                        .variantName(item.getVariantNameSnapshot())
+                        .unitPrice(item.getUnitPriceSnapshot())
+                        .discountPercent(item.getDiscountPercentSnapshot())
+                        .quantity(item.getQuantity())
+                        .itemTotal(item.getItemTotal())
+                        .specialInstructions(item.getSpecialInstructions())
+                        .addons(item.getAddons().stream().map(oia ->
+                                OrderItemAddonResponse.builder()
+                                        .id(oia.getId())
+                                        .name(oia.getAddonNameSnapshot())
+                                        .price(oia.getAddonPriceSnapshot())
+                                        .build()
+                        ).collect(Collectors.toList()))
+                        .build()
+        ).collect(Collectors.toList());
+
+        return OrderResponse.builder()
+                .id(order.getId())
+                .orderNumber(order.getOrderNumber())
+                .status(order.getStatus())
+                .orderType(order.getOrderType())
+                .subtotal(order.getSubtotal())
+                .discountAmount(order.getDiscountAmount())
+                .taxAmount(order.getTaxAmount())
+                .deliveryFee(order.getDeliveryFee())
+                .totalAmount(order.getTotalAmount())
+                .specialInstructions(order.getSpecialInstructions())
+                .deliveryAddressSnapshot(order.getDeliveryAddressSnapshot())
+                .couponCode(order.getCouponCodeSnapshot())
+                .couponDiscount(order.getCouponDiscountSnapshot())
+                .cancellationReason(order.getCancellationReason())
+                .placedAt(order.getPlacedAt())
+                .confirmedAt(order.getConfirmedAt())
+                .estimatedDeliveryTime(order.getEstimatedDeliveryTime())
+                .deliveredAt(order.getDeliveredAt())
+                .cancelledAt(order.getCancelledAt())
+                .restaurantId(order.getRestaurant().getId())
+                .restaurantName(order.getRestaurant().getName())
+                .items(items)
+                .build();
+    }
+}
