@@ -36,6 +36,7 @@ public class OrderServiceImpl implements OrderService {
     private final AddressRepository addressRepository;
     private final RestaurantRepository restaurantRepository;
     private final UserRepository userRepository;
+    private final com.dalchini.notification.service.NotificationService notificationService;
 
     // Valid state transitions: from -> set of allowed next states
     private static final Map<OrderStatus, Set<OrderStatus>> VALID_TRANSITIONS = Map.of(
@@ -187,6 +188,11 @@ public class OrderServiceImpl implements OrderService {
         cart.setRestaurant(null);
         cartRepository.save(cart);
 
+        notificationService.sendNotification(user, "Order Placed",
+                "Your order " + savedOrder.getOrderNumber() + " has been placed successfully.",
+                com.dalchini.notification.entity.NotificationType.ORDER_PLACED, "ORDER", savedOrder.getId());
+        notificationService.broadcastKitchenOrderUpdate(savedOrder.getId(), savedOrder.getOrderNumber(), "PENDING", "New order placed");
+
         return mapToResponse(savedOrder);
     }
 
@@ -278,7 +284,22 @@ public class OrderServiceImpl implements OrderService {
                 .build();
         order.getStatusHistory().add(history);
 
-        return mapToResponse(orderRepository.save(order));
+        Order updatedOrder = orderRepository.save(order);
+
+        notificationService.sendNotification(updatedOrder.getUser(), "Order " + newStatus,
+                "Your order " + updatedOrder.getOrderNumber() + " is now " + newStatus,
+                com.dalchini.notification.entity.NotificationType.GENERAL, "ORDER", updatedOrder.getId());
+        notificationService.pushCustomerOrderUpdate(updatedOrder.getUser().getId(), updatedOrder.getId(),
+                updatedOrder.getOrderNumber(), newStatus.name(), "Order status changed to " + newStatus);
+        notificationService.broadcastKitchenOrderUpdate(updatedOrder.getId(), updatedOrder.getOrderNumber(),
+                newStatus.name(), "Order " + updatedOrder.getOrderNumber() + " status updated to " + newStatus);
+
+        if (newStatus == OrderStatus.READY_FOR_PICKUP) {
+            notificationService.broadcastDeliveryQueueUpdate(updatedOrder.getId(), updatedOrder.getOrderNumber(),
+                    "READY_FOR_PICKUP", "Order " + updatedOrder.getOrderNumber() + " is ready for pickup");
+        }
+
+        return mapToResponse(updatedOrder);
     }
 
     @Override
@@ -324,7 +345,17 @@ public class OrderServiceImpl implements OrderService {
                 .build();
         order.getStatusHistory().add(history);
 
-        return mapToResponse(orderRepository.save(order));
+        Order cancelledOrder = orderRepository.save(order);
+
+        notificationService.sendNotification(cancelledOrder.getUser(), "Order Cancelled",
+                "Your order " + cancelledOrder.getOrderNumber() + " has been cancelled.",
+                com.dalchini.notification.entity.NotificationType.ORDER_CANCELLED, "ORDER", cancelledOrder.getId());
+        notificationService.pushCustomerOrderUpdate(cancelledOrder.getUser().getId(), cancelledOrder.getId(),
+                cancelledOrder.getOrderNumber(), "CANCELLED", "Order cancelled: " + (reason != null ? reason : ""));
+        notificationService.broadcastKitchenOrderUpdate(cancelledOrder.getId(), cancelledOrder.getOrderNumber(),
+                "CANCELLED", "Order " + cancelledOrder.getOrderNumber() + " was cancelled");
+
+        return mapToResponse(cancelledOrder);
     }
 
     // --- Helpers ---

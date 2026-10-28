@@ -40,6 +40,7 @@ public class DeliveryServiceImpl implements DeliveryService {
     private final DeliveryPartnerRepository deliveryPartnerRepository;
     private final DeliveryAssignmentRepository deliveryAssignmentRepository;
     private final OrderRepository orderRepository;
+    private final com.dalchini.notification.service.NotificationService notificationService;
 
     private static final List<DeliveryAssignmentStatus> ACTIVE_STATUSES = List.of(
             DeliveryAssignmentStatus.ASSIGNED,
@@ -128,6 +129,13 @@ public class DeliveryServiceImpl implements DeliveryService {
 
         DeliveryAssignment saved = deliveryAssignmentRepository.save(assignment);
         log.info("Order {} claimed by delivery partner {}", order.getOrderNumber(), partner.getId());
+
+        notificationService.sendNotification(order.getUser(), "Delivery Partner Assigned",
+                partner.getUser().getFirstName() + " has accepted your delivery.",
+                com.dalchini.notification.entity.NotificationType.DELIVERY_ASSIGNED, "ORDER", order.getId());
+        notificationService.pushCustomerOrderUpdate(order.getUser().getId(), order.getId(),
+                order.getOrderNumber(), "READY_FOR_PICKUP", "Delivery partner assigned");
+
         return mapToAssignmentResponse(saved);
     }
 
@@ -166,6 +174,14 @@ public class DeliveryServiceImpl implements DeliveryService {
                 .build();
         order.getStatusHistory().add(history);
         orderRepository.save(order);
+
+        notificationService.sendNotification(order.getUser(), "Out for Delivery",
+                partner.getUser().getFirstName() + " has picked up your food and is on the way!",
+                com.dalchini.notification.entity.NotificationType.ORDER_OUT_FOR_DELIVERY, "ORDER", order.getId());
+        notificationService.pushCustomerOrderUpdate(order.getUser().getId(), order.getId(),
+                order.getOrderNumber(), "OUT_FOR_DELIVERY", "Out for delivery");
+        notificationService.broadcastKitchenOrderUpdate(order.getId(), order.getOrderNumber(),
+                "OUT_FOR_DELIVERY", "Order picked up by " + partner.getUser().getFirstName());
 
         return mapToAssignmentResponse(saved);
     }
@@ -210,6 +226,15 @@ public class DeliveryServiceImpl implements DeliveryService {
         orderRepository.save(order);
 
         log.info("Order {} delivered successfully by partner {}", order.getOrderNumber(), partner.getId());
+
+        notificationService.sendNotification(order.getUser(), "Delivered",
+                "Your order " + order.getOrderNumber() + " has been delivered! Enjoy your meal.",
+                com.dalchini.notification.entity.NotificationType.ORDER_DELIVERED, "ORDER", order.getId());
+        notificationService.pushCustomerOrderUpdate(order.getUser().getId(), order.getId(),
+                order.getOrderNumber(), "DELIVERED", "Order delivered");
+        notificationService.broadcastKitchenOrderUpdate(order.getId(), order.getOrderNumber(),
+                "DELIVERED", "Order delivered by " + partner.getUser().getFirstName());
+
         return mapToAssignmentResponse(saved);
     }
 

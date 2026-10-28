@@ -47,6 +47,7 @@ public class PaymentServiceImpl implements PaymentService {
     private final UserRepository userRepository;
     private final PaymentGateway paymentGateway;
     private final ObjectMapper objectMapper;
+    private final com.dalchini.notification.service.NotificationService notificationService;
 
     @Override
     @Transactional
@@ -146,6 +147,14 @@ public class PaymentServiceImpl implements PaymentService {
             orderRepository.save(order);
         }
 
+        notificationService.sendNotification(order.getUser(), "Payment Received",
+                "Your payment of ₹" + savedPayment.getAmount() + " for order " + order.getOrderNumber() + " was successful.",
+                com.dalchini.notification.entity.NotificationType.PAYMENT_SUCCESS, "ORDER", order.getId());
+        notificationService.pushCustomerOrderUpdate(order.getUser().getId(), order.getId(),
+                order.getOrderNumber(), "CONFIRMED", "Payment successful");
+        notificationService.broadcastKitchenOrderUpdate(order.getId(), order.getOrderNumber(),
+                "CONFIRMED", "Payment received for order " + order.getOrderNumber());
+
         return mapToPaymentResponse(savedPayment);
     }
 
@@ -209,6 +218,10 @@ public class PaymentServiceImpl implements PaymentService {
 
         payment.setStatus(PaymentStatus.REFUNDED);
         paymentRepository.save(payment);
+
+        notificationService.sendNotification(order.getUser(), "Refund Processed",
+                "A refund of ₹" + savedRefund.getAmount() + " has been processed for order " + order.getOrderNumber(),
+                com.dalchini.notification.entity.NotificationType.REFUND_PROCESSED, "ORDER", order.getId());
 
         return RefundResponse.builder()
                 .id(savedRefund.getId())

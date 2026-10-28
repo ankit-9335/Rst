@@ -61,6 +61,9 @@ public class SecurityConfig {
                 // Webhooks
                 .requestMatchers("/api/webhooks/**", "/api/payments/webhook").permitAll()
                 
+                // WebSockets
+                .requestMatchers("/ws/**", "/ws").permitAll()
+                
                 // Swagger UI & Actuator
                 .requestMatchers("/swagger-ui/**", "/v3/api-docs/**", "/swagger-ui.html").permitAll()
                 .requestMatchers("/actuator/health", "/actuator/info").permitAll()
