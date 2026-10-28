@@ -21,7 +21,12 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
     Page<Order> findByRestaurantIdOrderByCreatedAtDesc(Long restaurantId, Pageable pageable);
     Page<Order> findByRestaurantIdAndStatusOrderByCreatedAtDesc(Long restaurantId, OrderStatus status, Pageable pageable);
     List<Order> findByStatusIn(List<OrderStatus> statuses);
+    List<Order> findByRestaurantIdAndStatusInOrderByCreatedAtAsc(Long restaurantId, List<OrderStatus> statuses);
     long countByRestaurantIdAndStatus(Long restaurantId, OrderStatus status);
+    long countByRestaurantIdAndStatusAndDeliveredAtBetween(Long restaurantId, OrderStatus status, LocalDateTime start, LocalDateTime end);
+    long countByRestaurantIdAndStatusAndCancelledAtBetween(Long restaurantId, OrderStatus status, LocalDateTime start, LocalDateTime end);
+
+    List<Order> findByRestaurantIdAndDeliveredAtBetweenOrderByDeliveredAtDesc(Long restaurantId, LocalDateTime start, LocalDateTime end);
 
     @Query("SELECT COALESCE(SUM(o.totalAmount), 0) FROM Order o WHERE o.restaurant.id = :restaurantId AND o.status = 'DELIVERED' AND o.deliveredAt BETWEEN :start AND :end")
     BigDecimal sumRevenueByRestaurantAndDateRange(@Param("restaurantId") Long restaurantId, @Param("start") LocalDateTime start, @Param("end") LocalDateTime end);
