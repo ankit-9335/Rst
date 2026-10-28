@@ -28,6 +28,12 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
 
     List<Order> findByRestaurantIdAndDeliveredAtBetweenOrderByDeliveredAtDesc(Long restaurantId, LocalDateTime start, LocalDateTime end);
 
+    @Query("SELECT o FROM Order o LEFT JOIN o.deliveryAssignment da " +
+           "WHERE o.orderType = 'DELIVERY' AND o.status = 'READY_FOR_PICKUP' " +
+           "AND (da IS NULL OR da.status = 'CANCELLED') " +
+           "ORDER BY o.createdAt ASC")
+    List<Order> findAvailableForDelivery();
+
     @Query("SELECT COALESCE(SUM(o.totalAmount), 0) FROM Order o WHERE o.restaurant.id = :restaurantId AND o.status = 'DELIVERED' AND o.deliveredAt BETWEEN :start AND :end")
     BigDecimal sumRevenueByRestaurantAndDateRange(@Param("restaurantId") Long restaurantId, @Param("start") LocalDateTime start, @Param("end") LocalDateTime end);
 }
