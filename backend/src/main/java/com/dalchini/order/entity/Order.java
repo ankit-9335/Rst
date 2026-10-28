@@ -117,7 +117,7 @@ public class Order extends BaseEntity {
     private DeliveryAssignment deliveryAssignment;
 
     @Builder.Default
-    @OneToMany(mappedBy = "order")
+    @OneToMany(mappedBy = "order", cascade = CascadeType.ALL)
     @ToString.Exclude
     @EqualsAndHashCode.Exclude
     private List<OrderStatusHistory> statusHistory = new ArrayList<>();

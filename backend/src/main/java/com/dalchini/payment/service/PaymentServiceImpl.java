@@ -1,0 +1,350 @@
+package com.dalchini.payment.service;
+
+import com.dalchini.common.exception.BadRequestException;
+import com.dalchini.common.exception.ResourceNotFoundException;
+import com.dalchini.order.entity.Order;
+import com.dalchini.order.entity.OrderStatus;
+import com.dalchini.order.entity.OrderStatusHistory;
+import com.dalchini.order.repository.OrderRepository;
+import com.dalchini.payment.dto.InitiatePaymentRequest;
+import com.dalchini.payment.dto.PaymentResponse;
+import com.dalchini.payment.dto.RefundResponse;
+import com.dalchini.payment.dto.VerifyPaymentRequest;
+import com.dalchini.payment.entity.Payment;
+import com.dalchini.payment.entity.PaymentStatus;
+import com.dalchini.payment.entity.ProcessedWebhookEvent;
+import com.dalchini.payment.entity.Refund;
+import com.dalchini.payment.entity.RefundStatus;
+import com.dalchini.payment.gateway.PaymentGateway;
+import com.dalchini.payment.repository.PaymentRepository;
+import com.dalchini.payment.repository.ProcessedWebhookEventRepository;
+import com.dalchini.payment.repository.RefundRepository;
+import com.dalchini.security.SecurityUser;
+import com.dalchini.user.entity.User;
+import com.dalchini.user.repository.UserRepository;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+import java.util.Map;
+import java.util.Optional;
+
+@Slf4j
+@Service
+@RequiredArgsConstructor
+public class PaymentServiceImpl implements PaymentService {
+
+    private final PaymentRepository paymentRepository;
+    private final OrderRepository orderRepository;
+    private final RefundRepository refundRepository;
+    private final ProcessedWebhookEventRepository processedWebhookEventRepository;
+    private final UserRepository userRepository;
+    private final PaymentGateway paymentGateway;
+    private final ObjectMapper objectMapper;
+
+    @Override
+    @Transactional
+    public PaymentResponse initiatePayment(InitiatePaymentRequest request) {
+        Order order = orderRepository.findById(request.getOrderId())
+                .orElseThrow(() -> new ResourceNotFoundException("Order not found with id: " + request.getOrderId()));
+
+        validateOrderAccess(order);
+
+        if (order.getStatus() == OrderStatus.CANCELLED) {
+            throw new BadRequestException("Cannot pay for a cancelled order");
+        }
+
+        Optional<Payment> existingPaymentOpt = paymentRepository.findByOrderId(order.getId());
+        if (existingPaymentOpt.isPresent()) {
+            Payment existingPayment = existingPaymentOpt.get();
+            if (existingPayment.getStatus() == PaymentStatus.CAPTURED) {
+                throw new BadRequestException("Order is already paid");
+            }
+        }
+
+        Map<String, Object> gatewayOrder = paymentGateway.createOrder(
+                order.getTotalAmount(),
+                "INR",
+                order.getOrderNumber()
+        );
+
+        String razorpayOrderId = (String) gatewayOrder.get("id");
+        String gatewayResponseJson = serializeJson(gatewayOrder);
+
+        Payment payment = existingPaymentOpt.orElseGet(() -> Payment.builder()
+                .order(order)
+                .amount(order.getTotalAmount())
+                .currency("INR")
+                .build());
+
+        payment.setRazorpayOrderId(razorpayOrderId);
+        payment.setStatus(PaymentStatus.CREATED);
+        payment.setGatewayResponse(gatewayResponseJson);
+
+        Payment savedPayment = paymentRepository.save(payment);
+        return mapToPaymentResponse(savedPayment);
+    }
+
+    @Override
+    @Transactional
+    public PaymentResponse verifyPayment(VerifyPaymentRequest request) {
+        Order order = orderRepository.findById(request.getOrderId())
+                .orElseThrow(() -> new ResourceNotFoundException("Order not found with id: " + request.getOrderId()));
+
+        validateOrderAccess(order);
+
+        Payment payment = paymentRepository.findByOrderId(order.getId())
+                .orElseThrow(() -> new ResourceNotFoundException("No payment record found for order: " + order.getId()));
+
+        if (payment.getStatus() == PaymentStatus.CAPTURED) {
+            return mapToPaymentResponse(payment);
+        }
+
+        boolean isValidSignature = paymentGateway.verifySignature(
+                request.getRazorpayOrderId(),
+                request.getRazorpayPaymentId(),
+                request.getRazorpaySignature()
+        );
+
+        if (!isValidSignature) {
+            payment.setStatus(PaymentStatus.FAILED);
+            payment.setFailureReason("Signature verification failed");
+            paymentRepository.save(payment);
+            throw new BadRequestException("Invalid payment signature");
+        }
+
+        Map<String, Object> paymentDetails = paymentGateway.fetchPaymentDetails(request.getRazorpayPaymentId());
+        String method = (String) paymentDetails.getOrDefault("method", "razorpay");
+
+        payment.setRazorpayPaymentId(request.getRazorpayPaymentId());
+        payment.setRazorpaySignature(request.getRazorpaySignature());
+        payment.setStatus(PaymentStatus.CAPTURED);
+        payment.setMethod(method);
+        payment.setPaidAt(LocalDateTime.now());
+        payment.setGatewayResponse(serializeJson(paymentDetails));
+
+        Payment savedPayment = paymentRepository.save(payment);
+
+        if (order.getStatus() == OrderStatus.PENDING) {
+            order.setStatus(OrderStatus.CONFIRMED);
+            order.setConfirmedAt(LocalDateTime.now());
+
+            OrderStatusHistory history = OrderStatusHistory.builder()
+                    .order(order)
+                    .previousStatus(OrderStatus.PENDING)
+                    .newStatus(OrderStatus.CONFIRMED)
+                    .changedByRole("SYSTEM")
+                    .notes("Payment captured successfully (Payment ID: " + request.getRazorpayPaymentId() + ")")
+                    .build();
+            order.getStatusHistory().add(history);
+            orderRepository.save(order);
+        }
+
+        return mapToPaymentResponse(savedPayment);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public PaymentResponse getPaymentByOrderId(Long orderId) {
+        Order order = orderRepository.findById(orderId)
+                .orElseThrow(() -> new ResourceNotFoundException("Order not found with id: " + orderId));
+
+        validateOrderAccess(order);
+
+        Payment payment = paymentRepository.findByOrderId(orderId)
+                .orElseThrow(() -> new ResourceNotFoundException("No payment found for order: " + orderId));
+
+        return mapToPaymentResponse(payment);
+    }
+
+    @Override
+    @Transactional
+    public RefundResponse refundPayment(Long orderId, String reason) {
+        Order order = orderRepository.findById(orderId)
+                .orElseThrow(() -> new ResourceNotFoundException("Order not found with id: " + orderId));
+
+        Payment payment = paymentRepository.findByOrderId(orderId)
+                .orElseThrow(() -> new ResourceNotFoundException("No payment found for order: " + orderId));
+
+        if (payment.getStatus() != PaymentStatus.CAPTURED) {
+            throw new BadRequestException("Only captured payments can be refunded. Current payment status: " + payment.getStatus());
+        }
+
+        Optional<Refund> existingRefund = refundRepository.findByOrderId(orderId);
+        if (existingRefund.isPresent() && existingRefund.get().getStatus() == RefundStatus.PROCESSED) {
+            throw new BadRequestException("Order has already been refunded");
+        }
+
+        Map<String, Object> gatewayRefund = paymentGateway.initiateRefund(
+                payment.getRazorpayPaymentId(),
+                payment.getAmount(),
+                reason != null ? reason : "Order cancelled"
+        );
+
+        String razorpayRefundId = (String) gatewayRefund.get("id");
+        Long currentUserId = getCurrentUserId();
+        User currentUser = userRepository.findById(currentUserId).orElse(null);
+
+        Refund refund = existingRefund.orElseGet(() -> Refund.builder()
+                .order(order)
+                .payment(payment)
+                .amount(payment.getAmount())
+                .initiatedBy(currentUser)
+                .build());
+
+        refund.setRazorpayRefundId(razorpayRefundId);
+        refund.setStatus(RefundStatus.PROCESSED);
+        refund.setReason(reason);
+        refund.setInitiatedAt(LocalDateTime.now());
+        refund.setProcessedAt(LocalDateTime.now());
+        refund.setGatewayResponse(serializeJson(gatewayRefund));
+
+        Refund savedRefund = refundRepository.save(refund);
+
+        payment.setStatus(PaymentStatus.REFUNDED);
+        paymentRepository.save(payment);
+
+        return RefundResponse.builder()
+                .id(savedRefund.getId())
+                .orderId(order.getId())
+                .razorpayRefundId(savedRefund.getRazorpayRefundId())
+                .amount(savedRefund.getAmount())
+                .status(savedRefund.getStatus())
+                .reason(savedRefund.getReason())
+                .initiatedAt(savedRefund.getInitiatedAt())
+                .processedAt(savedRefund.getProcessedAt())
+                .build();
+    }
+
+    @Override
+    @Transactional
+    public void processWebhook(String payload, String signatureHeader) {
+        try {
+            JsonNode rootNode = objectMapper.readTree(payload);
+            String eventType = rootNode.path("event").asText("");
+            String eventId = rootNode.has("event_id") ? rootNode.path("event_id").asText()
+                    : rootNode.path("id").asText("evt_" + System.currentTimeMillis());
+
+            // Idempotency check
+            if (processedWebhookEventRepository.existsByEventId(eventId)) {
+                log.info("Webhook event {} already processed, skipping.", eventId);
+                return;
+            }
+
+            log.info("Processing webhook event: {} with id: {}", eventType, eventId);
+
+            if ("payment.captured".equalsIgnoreCase(eventType)) {
+                JsonNode paymentEntity = rootNode.path("payload").path("payment").path("entity");
+                String razorpayOrderId = paymentEntity.path("order_id").asText();
+                String razorpayPaymentId = paymentEntity.path("id").asText();
+                String method = paymentEntity.path("method").asText("razorpay");
+
+                Optional<Payment> paymentOpt = paymentRepository.findByRazorpayOrderId(razorpayOrderId);
+                if (paymentOpt.isPresent()) {
+                    Payment payment = paymentOpt.get();
+                    if (payment.getStatus() != PaymentStatus.CAPTURED) {
+                        payment.setStatus(PaymentStatus.CAPTURED);
+                        payment.setRazorpayPaymentId(razorpayPaymentId);
+                        payment.setMethod(method);
+                        payment.setPaidAt(LocalDateTime.now());
+                        paymentRepository.save(payment);
+
+                        Order order = payment.getOrder();
+                        if (order != null && order.getStatus() == OrderStatus.PENDING) {
+                            order.setStatus(OrderStatus.CONFIRMED);
+                            order.setConfirmedAt(LocalDateTime.now());
+                            OrderStatusHistory history = OrderStatusHistory.builder()
+                                    .order(order)
+                                    .previousStatus(OrderStatus.PENDING)
+                                    .newStatus(OrderStatus.CONFIRMED)
+                                    .changedByRole("WEBHOOK")
+                                    .notes("Payment captured via webhook (Payment ID: " + razorpayPaymentId + ")")
+                                    .build();
+                            order.getStatusHistory().add(history);
+                            orderRepository.save(order);
+                        }
+                    }
+                }
+            } else if ("payment.failed".equalsIgnoreCase(eventType)) {
+                JsonNode paymentEntity = rootNode.path("payload").path("payment").path("entity");
+                String razorpayOrderId = paymentEntity.path("order_id").asText();
+                String errorDescription = paymentEntity.path("error_description").asText("Payment failed");
+
+                Optional<Payment> paymentOpt = paymentRepository.findByRazorpayOrderId(razorpayOrderId);
+                if (paymentOpt.isPresent()) {
+                    Payment payment = paymentOpt.get();
+                    payment.setStatus(PaymentStatus.FAILED);
+                    payment.setFailureReason(errorDescription);
+                    paymentRepository.save(payment);
+                }
+            }
+
+            ProcessedWebhookEvent event = ProcessedWebhookEvent.builder()
+                    .eventId(eventId)
+                    .eventType(eventType)
+                    .payload(payload)
+                    .processedAt(LocalDateTime.now())
+                    .build();
+            processedWebhookEventRepository.save(event);
+
+        } catch (Exception e) {
+            log.error("Failed to process payment webhook: {}", e.getMessage(), e);
+            throw new BadRequestException("Webhook processing error: " + e.getMessage());
+        }
+    }
+
+    private void validateOrderAccess(Order order) {
+        Long currentUserId = getCurrentUserId();
+        SecurityUser securityUser = getSecurityUser();
+        boolean isOwnerOrAdmin = securityUser.getAuthorities().stream()
+                .anyMatch(a -> a.getAuthority().equals("ROLE_OWNER") || a.getAuthority().equals("ROLE_ADMIN"));
+
+        if (!order.getUser().getId().equals(currentUserId) && !isOwnerOrAdmin) {
+            throw new ResourceNotFoundException("Order not found with id: " + order.getId());
+        }
+    }
+
+    private Long getCurrentUserId() {
+        return getSecurityUser().getId();
+    }
+
+    private SecurityUser getSecurityUser() {
+        Object principal = SecurityContextHolder.getContext().getAuthentication().getPrincipal();
+        if (principal instanceof SecurityUser) {
+            return (SecurityUser) principal;
+        }
+        throw new IllegalStateException("User not authenticated");
+    }
+
+    private PaymentResponse mapToPaymentResponse(Payment payment) {
+        return PaymentResponse.builder()
+                .id(payment.getId())
+                .orderId(payment.getOrder().getId())
+                .orderNumber(payment.getOrder().getOrderNumber())
+                .razorpayOrderId(payment.getRazorpayOrderId())
+                .razorpayPaymentId(payment.getRazorpayPaymentId())
+                .amount(payment.getAmount())
+                .currency(payment.getCurrency())
+                .status(payment.getStatus())
+                .method(payment.getMethod())
+                .failureReason(payment.getFailureReason())
+                .paidAt(payment.getPaidAt())
+                .createdAt(payment.getCreatedAt())
+                .build();
+    }
+
+    private String serializeJson(Object object) {
+        try {
+            return objectMapper.writeValueAsString(object);
+        } catch (Exception e) {
+            log.warn("Could not serialize object to JSON: {}", e.getMessage());
+            return "{}";
+        }
+    }
+}
