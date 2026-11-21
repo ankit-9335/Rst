@@ -74,6 +74,10 @@ public class AuthServiceImpl implements AuthService {
     @Override
     @Transactional
     public AuthResponse registerCustomer(RegisterRequest request, HttpServletResponse response) {
+        if (!rateLimitingService.tryConsumeRegister(request.getEmail())) {
+            throw new BadRequestException("Too many registration attempts. Please try again later.");
+        }
+
         if (userRepository.existsByEmail(request.getEmail())) {
             throw new ConflictException("Email is already registered");
         }

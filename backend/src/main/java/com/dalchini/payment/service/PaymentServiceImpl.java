@@ -48,10 +48,15 @@ public class PaymentServiceImpl implements PaymentService {
     private final PaymentGateway paymentGateway;
     private final ObjectMapper objectMapper;
     private final com.dalchini.notification.service.NotificationService notificationService;
+    private final com.dalchini.security.RateLimitingService rateLimitingService;
 
     @Override
     @Transactional
     public PaymentResponse initiatePayment(InitiatePaymentRequest request) {
+        if (!rateLimitingService.tryConsumePayment(String.valueOf(request.getOrderId()))) {
+            throw new BadRequestException("Too many payment attempts for this order. Please try again in a few minutes.");
+        }
+
         Order order = orderRepository.findById(request.getOrderId())
                 .orElseThrow(() -> new ResourceNotFoundException("Order not found with id: " + request.getOrderId()));
 

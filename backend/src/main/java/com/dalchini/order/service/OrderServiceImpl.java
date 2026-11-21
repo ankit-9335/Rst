@@ -158,7 +158,7 @@ public class OrderServiceImpl implements OrderService {
         order.setTaxAmount(taxAmount);
         order.setDeliveryFee(deliveryFee);
         order.setTotalAmount(totalAmount);
-        order.setSpecialInstructions(request.getSpecialInstructions());
+        order.setSpecialInstructions(com.dalchini.common.util.SanitizationUtil.sanitizeText(request.getSpecialInstructions()));
         order.setPlacedAt(LocalDateTime.now());
         order.setUser(user);
         order.setRestaurant(restaurant);
@@ -330,7 +330,7 @@ public class OrderServiceImpl implements OrderService {
         OrderStatus previousStatus = order.getStatus();
         order.setStatus(OrderStatus.CANCELLED);
         order.setCancelledAt(LocalDateTime.now());
-        order.setCancellationReason(reason);
+        order.setCancellationReason(com.dalchini.common.util.SanitizationUtil.sanitizeText(reason));
 
         User changer = userRepository.findById(securityUser.getId()).orElse(null);
         order.setCancelledBy(changer);

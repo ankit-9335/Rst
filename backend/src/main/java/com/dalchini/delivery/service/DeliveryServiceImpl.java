@@ -204,9 +204,10 @@ public class DeliveryServiceImpl implements DeliveryService {
         }
 
         LocalDateTime now = LocalDateTime.now();
+        String sanitizedNotes = com.dalchini.common.util.SanitizationUtil.sanitizeText(notes);
         assignment.setStatus(DeliveryAssignmentStatus.DELIVERED);
         assignment.setDeliveredAt(now);
-        assignment.setNotes(notes);
+        assignment.setNotes(sanitizedNotes);
         DeliveryAssignment saved = deliveryAssignmentRepository.save(assignment);
 
         Order order = assignment.getOrder();
@@ -220,7 +221,7 @@ public class DeliveryServiceImpl implements DeliveryService {
                 .newStatus(OrderStatus.DELIVERED)
                 .changedByRole("DELIVERY_PARTNER")
                 .changedBy(partner.getUser())
-                .notes(notes != null ? notes : "Order successfully delivered")
+                .notes(sanitizedNotes != null ? sanitizedNotes : "Order successfully delivered")
                 .build();
         order.getStatusHistory().add(history);
         orderRepository.save(order);
