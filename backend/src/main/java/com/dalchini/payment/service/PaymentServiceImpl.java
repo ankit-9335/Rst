@@ -140,6 +140,24 @@ public class PaymentServiceImpl implements PaymentService {
         }
 
         Map<String, Object> paymentDetails = paymentGateway.fetchPaymentDetails(request.getRazorpayPaymentId());
+        Object gatewayStatusObj = paymentDetails.get("status");
+        if (gatewayStatusObj != null) {
+            String gatewayStatus = gatewayStatusObj.toString();
+            if (!"captured".equalsIgnoreCase(gatewayStatus) && !"authorized".equalsIgnoreCase(gatewayStatus)) {
+                throw new BadRequestException("Payment is not captured on gateway. Status: " + gatewayStatus);
+            }
+        }
+        Object gatewayOrderIdObj = paymentDetails.get("order_id");
+        if (gatewayOrderIdObj != null && !payment.getRazorpayOrderId().equals(gatewayOrderIdObj.toString())) {
+            throw new BadRequestException("Gateway payment order_id mismatch");
+        }
+        Object gatewayAmountObj = paymentDetails.get("amount");
+        if (gatewayAmountObj instanceof Number amountNum) {
+            long expectedPaise = com.dalchini.common.util.MoneyUtil.toPaise(payment.getAmount());
+            if (amountNum.longValue() != expectedPaise) {
+                throw new BadRequestException("Gateway payment amount mismatch");
+            }
+        }
         String method = (String) paymentDetails.getOrDefault("method", "razorpay");
 
         payment.setRazorpayPaymentId(request.getRazorpayPaymentId());
@@ -209,11 +227,17 @@ public class PaymentServiceImpl implements PaymentService {
             throw new BadRequestException("Order has already been refunded");
         }
 
+        String sanitizedReason = com.dalchini.common.util.SanitizationUtil.sanitizeText(reason);
         Map<String, Object> gatewayRefund = paymentGateway.initiateRefund(
                 payment.getRazorpayPaymentId(),
                 payment.getAmount(),
-                reason != null ? reason : "Order cancelled"
+                sanitizedReason != null ? sanitizedReason : "Order cancelled"
         );
+
+        Object refundStatusObj = gatewayRefund.get("status");
+        if (refundStatusObj != null && "failed".equalsIgnoreCase(refundStatusObj.toString())) {
+            throw new com.dalchini.common.exception.PaymentException("Payment gateway rejected refund request");
+        }
 
         String razorpayRefundId = (String) gatewayRefund.get("id");
         Long currentUserId = getCurrentUserId();
@@ -228,7 +252,7 @@ public class PaymentServiceImpl implements PaymentService {
 
         refund.setRazorpayRefundId(razorpayRefundId);
         refund.setStatus(RefundStatus.PROCESSED);
-        refund.setReason(reason);
+        refund.setReason(sanitizedReason);
         refund.setInitiatedAt(LocalDateTime.now());
         refund.setProcessedAt(LocalDateTime.now());
         refund.setGatewayResponse(serializeJson(gatewayRefund));
@@ -266,7 +290,7 @@ public class PaymentServiceImpl implements PaymentService {
             JsonNode rootNode = objectMapper.readTree(payload);
             String eventType = rootNode.path("event").asText("");
             String eventId = rootNode.has("event_id") ? rootNode.path("event_id").asText()
-                    : rootNode.path("id").asText("evt_" + System.currentTimeMillis());
+                    : (rootNode.has("id") ? rootNode.path("id").asText() : computeDeterministicEventId(eventType, payload));
 
             // Idempotency check
             if (processedWebhookEventRepository.existsByEventId(eventId)) {
@@ -323,9 +347,11 @@ public class PaymentServiceImpl implements PaymentService {
                 Optional<Payment> paymentOpt = paymentRepository.findByRazorpayOrderId(razorpayOrderId);
                 if (paymentOpt.isPresent()) {
                     Payment payment = paymentOpt.get();
-                    payment.setStatus(PaymentStatus.FAILED);
-                    payment.setFailureReason(errorDescription);
-                    paymentRepository.save(payment);
+                    if (payment.getStatus() == PaymentStatus.CREATED) {
+                        payment.setStatus(PaymentStatus.FAILED);
+                        payment.setFailureReason(errorDescription);
+                        paymentRepository.save(payment);
+                    }
                 }
             }
 
@@ -381,6 +407,16 @@ public class PaymentServiceImpl implements PaymentService {
                 .paidAt(payment.getPaidAt())
                 .createdAt(payment.getCreatedAt())
                 .build();
+    }
+
+    private String computeDeterministicEventId(String eventType, String payload) {
+        try {
+            java.security.MessageDigest digest = java.security.MessageDigest.getInstance("SHA-256");
+            byte[] hash = digest.digest((eventType + ":" + payload).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            return "evt_" + java.util.HexFormat.of().formatHex(hash).substring(0, 24);
+        } catch (Exception e) {
+            return "evt_" + Integer.toHexString((eventType + ":" + payload).hashCode());
+        }
     }
 
     private String serializeJson(Object object) {

@@ -235,4 +235,30 @@ class PaymentServiceTest {
 
         verify(paymentRepository, never()).findByRazorpayOrderId(any());
     }
+
+    @Test
+    @DisplayName("verifyPayment rejects gateway amount mismatch")
+    void testVerifyPaymentGatewayAmountMismatch() {
+        VerifyPaymentRequest request = new VerifyPaymentRequest(10L, "order_rzp_123", "pay_rzp_456", "valid_sig");
+
+        Payment payment = new Payment();
+        payment.setId(1L);
+        payment.setOrder(testOrder);
+        payment.setRazorpayOrderId("order_rzp_123");
+        payment.setAmount(new BigDecimal("450.00"));
+        payment.setStatus(PaymentStatus.CREATED);
+
+        when(orderRepository.findById(10L)).thenReturn(Optional.of(testOrder));
+        when(paymentRepository.findByOrderId(10L)).thenReturn(Optional.of(payment));
+        when(paymentGateway.verifySignature("order_rzp_123", "pay_rzp_456", "valid_sig")).thenReturn(true);
+        // Gateway reports only 100 paise (₹1.00) instead of 45000 paise (₹450.00)
+        when(paymentGateway.fetchPaymentDetails("pay_rzp_456"))
+                .thenReturn(Map.of("status", "captured", "amount", 100L, "order_id", "order_rzp_123"));
+
+        assertThatThrownBy(() -> paymentService.verifyPayment(request))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessageContaining("amount mismatch");
+
+        assertThat(testOrder.getStatus()).isEqualTo(OrderStatus.PENDING);
+    }
 }

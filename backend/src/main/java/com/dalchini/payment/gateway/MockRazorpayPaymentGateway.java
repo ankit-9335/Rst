@@ -2,6 +2,7 @@ package com.dalchini.payment.gateway;
 
 import com.dalchini.common.util.MoneyUtil;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
@@ -11,6 +12,7 @@ import java.util.UUID;
 
 @Slf4j
 @Component
+@Profile("!prod")
 public class MockRazorpayPaymentGateway implements PaymentGateway {
 
     @Override

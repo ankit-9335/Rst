@@ -22,6 +22,10 @@ app:
     secret: ${JWT_SECRET}
     access-token-expiry: ${JWT_ACCESS_TOKEN_EXPIRY:900000}
     refresh-token-expiry: ${JWT_REFRESH_TOKEN_EXPIRY:604800000}
+  razorpay:
+    key-id: ${RAZORPAY_KEY_ID}
+    key-secret: ${RAZORPAY_KEY_SECRET}
+    webhook-secret: ${RAZORPAY_WEBHOOK_SECRET}
 
 springdoc:
   api-docs:
