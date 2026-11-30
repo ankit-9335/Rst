@@ -50,7 +50,7 @@ public class OrderController {
 
     /** Owner/Admin updates order status (CONFIRMED, PREPARING, READY, etc.) */
     @PatchMapping("/{id}/status")
-    @PreAuthorize("hasAnyRole('OWNER', 'ADMIN', 'DELIVERY_PARTNER')")
+    @PreAuthorize("hasAnyRole('OWNER', 'ADMIN')")
     public ApiResponse<OrderResponse> updateOrderStatus(
             @PathVariable Long id,
             @Valid @RequestBody OrderStatusUpdateRequest request) {

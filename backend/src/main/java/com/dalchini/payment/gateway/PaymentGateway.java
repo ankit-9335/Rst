@@ -22,6 +22,12 @@ public interface PaymentGateway {
     boolean verifySignature(String razorpayOrderId, String razorpayPaymentId, String razorpaySignature);
 
     /**
+     * Verify the webhook payload signature header.
+     * @return true if authentic
+     */
+    boolean verifyWebhookSignature(String payload, String signatureHeader);
+
+    /**
      * Fetch payment details from the gateway.
      * @return A map containing payment details: "id", "method", "status", etc.
      */

@@ -36,6 +36,12 @@ public class MockRazorpayPaymentGateway implements PaymentGateway {
     }
 
     @Override
+    public boolean verifyWebhookSignature(String payload, String signatureHeader) {
+        log.info("[MOCK RAZORPAY] Verifying webhook signature");
+        return payload != null && signatureHeader != null && !signatureHeader.trim().isEmpty();
+    }
+
+    @Override
     public Map<String, Object> fetchPaymentDetails(String razorpayPaymentId) {
         log.info("[MOCK RAZORPAY] Fetching payment details for: {}", razorpayPaymentId);
         Map<String, Object> response = new HashMap<>();

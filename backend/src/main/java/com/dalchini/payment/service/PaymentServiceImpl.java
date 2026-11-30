@@ -72,6 +72,9 @@ public class PaymentServiceImpl implements PaymentService {
             if (existingPayment.getStatus() == PaymentStatus.CAPTURED) {
                 throw new BadRequestException("Order is already paid");
             }
+            if (existingPayment.getStatus() == PaymentStatus.REFUNDED) {
+                throw new BadRequestException("Order payment has already been refunded");
+            }
         }
 
         Map<String, Object> gatewayOrder = paymentGateway.createOrder(
@@ -105,11 +108,22 @@ public class PaymentServiceImpl implements PaymentService {
 
         validateOrderAccess(order);
 
+        if (order.getStatus() == OrderStatus.CANCELLED) {
+            throw new BadRequestException("Cannot verify payment for a cancelled order");
+        }
+
         Payment payment = paymentRepository.findByOrderId(order.getId())
                 .orElseThrow(() -> new ResourceNotFoundException("No payment record found for order: " + order.getId()));
 
         if (payment.getStatus() == PaymentStatus.CAPTURED) {
             return mapToPaymentResponse(payment);
+        }
+        if (payment.getStatus() == PaymentStatus.REFUNDED) {
+            throw new BadRequestException("Payment has already been refunded");
+        }
+
+        if (payment.getRazorpayOrderId() == null || !payment.getRazorpayOrderId().equals(request.getRazorpayOrderId())) {
+            throw new BadRequestException("Razorpay order ID does not match the initiated payment");
         }
 
         boolean isValidSignature = paymentGateway.verifySignature(
@@ -243,6 +257,11 @@ public class PaymentServiceImpl implements PaymentService {
     @Override
     @Transactional
     public void processWebhook(String payload, String signatureHeader) {
+        if (!paymentGateway.verifyWebhookSignature(payload, signatureHeader)) {
+            log.warn("Rejected webhook with invalid or missing signature");
+            throw new BadRequestException("Invalid webhook signature");
+        }
+
         try {
             JsonNode rootNode = objectMapper.readTree(payload);
             String eventType = rootNode.path("event").asText("");
@@ -266,6 +285,13 @@ public class PaymentServiceImpl implements PaymentService {
                 Optional<Payment> paymentOpt = paymentRepository.findByRazorpayOrderId(razorpayOrderId);
                 if (paymentOpt.isPresent()) {
                     Payment payment = paymentOpt.get();
+                    if (paymentEntity.has("amount")) {
+                        long paidPaise = paymentEntity.path("amount").asLong(-1L);
+                        long expectedPaise = com.dalchini.common.util.MoneyUtil.toPaise(payment.getAmount());
+                        if (paidPaise != expectedPaise) {
+                            throw new BadRequestException("Webhook payment amount mismatch");
+                        }
+                    }
                     if (payment.getStatus() != PaymentStatus.CAPTURED) {
                         payment.setStatus(PaymentStatus.CAPTURED);
                         payment.setRazorpayPaymentId(razorpayPaymentId);

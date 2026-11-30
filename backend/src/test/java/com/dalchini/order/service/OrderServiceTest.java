@@ -3,6 +3,7 @@ package com.dalchini.order.service;
 import com.dalchini.address.repository.AddressRepository;
 import com.dalchini.cart.repository.CartRepository;
 import com.dalchini.common.exception.BadRequestException;
+import com.dalchini.common.exception.ForbiddenException;
 import com.dalchini.common.exception.ResourceNotFoundException;
 import com.dalchini.notification.service.NotificationService;
 import com.dalchini.order.dto.OrderRequest;
@@ -175,5 +176,27 @@ class OrderServiceTest {
         assertThat(order.getStatus()).isEqualTo(OrderStatus.CANCELLED);
         assertThat(order.getCancellationReason()).isEqualTo("Changed my mind");
         assertThat(order.getCancelledAt()).isNotNull();
+    }
+
+    @Test
+    @DisplayName("cancelOrder throws ForbiddenException when a different customer attempts to cancel")
+    void testCancelOrderUnauthorizedUser() {
+        User otherUser = new User();
+        otherUser.setId(999L);
+        otherUser.setEmail("victim@dalchini.com");
+        otherUser.setRole(Role.CUSTOMER);
+
+        Order order = new Order();
+        order.setId(400L);
+        order.setStatus(OrderStatus.PENDING);
+        order.setUser(otherUser);
+
+        when(orderRepository.findById(400L)).thenReturn(Optional.of(order));
+
+        assertThatThrownBy(() -> orderService.cancelOrder(400L, "Malicious cancel"))
+                .isInstanceOf(ForbiddenException.class)
+                .hasMessageContaining("not authorized");
+
+        verify(orderRepository, never()).save(any());
     }
 }

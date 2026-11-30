@@ -187,6 +187,7 @@ class PaymentServiceTest {
         Payment payment = new Payment();
         payment.setId(1L);
         payment.setOrder(testOrder);
+        payment.setRazorpayOrderId("order_rzp_123");
         payment.setStatus(PaymentStatus.CREATED);
 
         when(orderRepository.findById(10L)).thenReturn(Optional.of(testOrder));
@@ -200,5 +201,38 @@ class PaymentServiceTest {
         assertThat(payment.getStatus()).isEqualTo(PaymentStatus.FAILED);
         verify(paymentRepository).save(payment);
         assertThat(testOrder.getStatus()).isEqualTo(OrderStatus.PENDING);
+    }
+
+    @Test
+    @DisplayName("verifyPayment rejects cross-order Razorpay order ID mismatch")
+    void testVerifyPaymentOrderIdMismatch() {
+        VerifyPaymentRequest request = new VerifyPaymentRequest(10L, "order_rzp_OTHER", "pay_rzp_111", "valid_sig");
+
+        Payment payment = new Payment();
+        payment.setId(1L);
+        payment.setOrder(testOrder);
+        payment.setRazorpayOrderId("order_rzp_123");
+        payment.setStatus(PaymentStatus.CREATED);
+
+        when(orderRepository.findById(10L)).thenReturn(Optional.of(testOrder));
+        when(paymentRepository.findByOrderId(10L)).thenReturn(Optional.of(payment));
+
+        assertThatThrownBy(() -> paymentService.verifyPayment(request))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessageContaining("does not match");
+
+        verify(paymentGateway, never()).verifySignature(any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("processWebhook rejects requests with invalid signature")
+    void testProcessWebhookInvalidSignature() {
+        when(paymentGateway.verifyWebhookSignature("{}", "bad_sig")).thenReturn(false);
+
+        assertThatThrownBy(() -> paymentService.processWebhook("{}", "bad_sig"))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessageContaining("Invalid webhook signature");
+
+        verify(paymentRepository, never()).findByRazorpayOrderId(any());
     }
 }

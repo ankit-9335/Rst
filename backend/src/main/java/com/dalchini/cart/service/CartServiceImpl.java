@@ -56,6 +56,10 @@ public class CartServiceImpl implements CartService {
     @Override
     @Transactional
     public CartResponse addItem(CartItemRequest request) {
+        if (request.getQuantity() <= 0) {
+            throw new BadRequestException("Quantity must be at least 1");
+        }
+        String sanitizedInstructions = com.dalchini.common.util.SanitizationUtil.sanitizeText(request.getSpecialInstructions());
         Cart cart = getOrCreateCart();
         
         Food food = foodRepository.findById(request.getFoodId())
@@ -100,7 +104,7 @@ public class CartServiceImpl implements CartService {
                         ((item.getFoodVariant() == null && finalVariant == null) || 
                          (item.getFoodVariant() != null && finalVariant != null && item.getFoodVariant().getId().equals(finalVariant.getId()))) &&
                          matchAddons(item.getAddons(), addons) &&
-                         matchInstructions(item.getSpecialInstructions(), request.getSpecialInstructions()))
+                         matchInstructions(item.getSpecialInstructions(), sanitizedInstructions))
                 .findFirst();
 
         if (existingItemOpt.isPresent()) {
@@ -112,7 +116,7 @@ public class CartServiceImpl implements CartService {
             newItem.setFood(food);
             newItem.setFoodVariant(variant);
             newItem.setQuantity(request.getQuantity());
-            newItem.setSpecialInstructions(request.getSpecialInstructions());
+            newItem.setSpecialInstructions(sanitizedInstructions);
             
             List<CartItemAddon> cartItemAddons = addons.stream().map(a -> {
                 CartItemAddon cia = new CartItemAddon();
@@ -216,8 +220,7 @@ public class CartServiceImpl implements CartService {
             
             // Apply discount if any (simple implementation, discount on base price only)
             if (item.getFood().getDiscountPercent() != null && item.getFood().getDiscountPercent().compareTo(BigDecimal.ZERO) > 0) {
-                BigDecimal discount = unitPrice.multiply(item.getFood().getDiscountPercent()).divide(new BigDecimal("100"));
-                unitPrice = unitPrice.subtract(discount);
+                unitPrice = MoneyUtil.applyDiscount(unitPrice, item.getFood().getDiscountPercent());
             }
             
             FoodVariantResponse variantResp = null;

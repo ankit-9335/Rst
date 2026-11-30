@@ -7,6 +7,7 @@ import com.dalchini.cart.entity.CartItem;
 import com.dalchini.cart.entity.CartItemAddon;
 import com.dalchini.cart.repository.CartRepository;
 import com.dalchini.common.exception.BadRequestException;
+import com.dalchini.common.exception.ForbiddenException;
 import com.dalchini.common.exception.ResourceNotFoundException;
 import com.dalchini.common.util.MoneyUtil;
 import com.dalchini.order.dto.*;
@@ -87,6 +88,22 @@ public class OrderServiceImpl implements OrderService {
         List<OrderItem> orderItems = new ArrayList<>();
 
         for (CartItem cartItem : cart.getItems()) {
+            if (cartItem.getQuantity() <= 0) {
+                throw new BadRequestException("Invalid item quantity for " + cartItem.getFood().getName());
+            }
+            if (!cartItem.getFood().isActive() || !cartItem.getFood().isAvailable()) {
+                throw new BadRequestException(cartItem.getFood().getName() + " is no longer available");
+            }
+            if (cartItem.getFoodVariant() != null &&
+                    (!cartItem.getFoodVariant().isActive() || !cartItem.getFoodVariant().isAvailable())) {
+                throw new BadRequestException("Selected variant for " + cartItem.getFood().getName() + " is no longer available");
+            }
+            for (CartItemAddon cia : cartItem.getAddons()) {
+                if (!cia.getFoodAddon().isActive() || !cia.getFoodAddon().isAvailable()) {
+                    throw new BadRequestException("Addon " + cia.getFoodAddon().getName() + " is no longer available");
+                }
+            }
+
             BigDecimal unitPrice = cartItem.getFood().getBasePrice();
 
             // Add variant price
@@ -313,8 +330,14 @@ public class OrderServiceImpl implements OrderService {
         boolean isOwnerOrAdmin = securityUser.getAuthorities().stream()
                 .anyMatch(a -> a.getAuthority().equals("ROLE_OWNER") || a.getAuthority().equals("ROLE_ADMIN"));
 
+        // Ensure the caller is either the order owner or an Owner/Admin
+        boolean isOrderOwner = order.getUser().getId().equals(userId);
+        if (!isOrderOwner && !isOwnerOrAdmin) {
+            throw new ForbiddenException("You are not authorized to cancel this order");
+        }
+
         // Customers can cancel only PENDING orders
-        if (order.getUser().getId().equals(userId) && !isOwnerOrAdmin) {
+        if (isOrderOwner && !isOwnerOrAdmin) {
             if (order.getStatus() != OrderStatus.PENDING) {
                 throw new BadRequestException("You can only cancel pending orders. Please contact the restaurant.");
             }
@@ -327,10 +350,11 @@ public class OrderServiceImpl implements OrderService {
             throw new BadRequestException("This order can no longer be cancelled");
         }
 
+        String sanitizedReason = com.dalchini.common.util.SanitizationUtil.sanitizeText(reason);
         OrderStatus previousStatus = order.getStatus();
         order.setStatus(OrderStatus.CANCELLED);
         order.setCancelledAt(LocalDateTime.now());
-        order.setCancellationReason(com.dalchini.common.util.SanitizationUtil.sanitizeText(reason));
+        order.setCancellationReason(sanitizedReason);
 
         User changer = userRepository.findById(securityUser.getId()).orElse(null);
         order.setCancelledBy(changer);
@@ -341,7 +365,7 @@ public class OrderServiceImpl implements OrderService {
                 .newStatus(OrderStatus.CANCELLED)
                 .changedByRole(securityUser.getAuthorities().iterator().next().getAuthority())
                 .changedBy(changer)
-                .notes("Cancelled: " + (reason != null ? reason : "No reason provided"))
+                .notes("Cancelled: " + (sanitizedReason != null ? sanitizedReason : "No reason provided"))
                 .build();
         order.getStatusHistory().add(history);
 
@@ -351,7 +375,7 @@ public class OrderServiceImpl implements OrderService {
                 "Your order " + cancelledOrder.getOrderNumber() + " has been cancelled.",
                 com.dalchini.notification.entity.NotificationType.ORDER_CANCELLED, "ORDER", cancelledOrder.getId());
         notificationService.pushCustomerOrderUpdate(cancelledOrder.getUser().getId(), cancelledOrder.getId(),
-                cancelledOrder.getOrderNumber(), "CANCELLED", "Order cancelled: " + (reason != null ? reason : ""));
+                cancelledOrder.getOrderNumber(), "CANCELLED", "Order cancelled: " + (sanitizedReason != null ? sanitizedReason : ""));
         notificationService.broadcastKitchenOrderUpdate(cancelledOrder.getId(), cancelledOrder.getOrderNumber(),
                 "CANCELLED", "Order " + cancelledOrder.getOrderNumber() + " was cancelled");
 

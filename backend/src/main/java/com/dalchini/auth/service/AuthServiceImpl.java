@@ -14,12 +14,13 @@ import com.dalchini.security.SecurityUser;
 import com.dalchini.user.entity.Role;
 import com.dalchini.user.entity.User;
 import com.dalchini.user.repository.UserRepository;
-import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.ResponseCookie;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -43,6 +44,9 @@ public class AuthServiceImpl implements AuthService {
 
     @Value("${app.jwt.refresh-token-expiry:604800000}")
     private long refreshTokenExpiryMs;
+
+    @Value("${app.cookie.secure:false}")
+    private boolean cookieSecure;
 
     @Override
     @Transactional
@@ -119,6 +123,9 @@ public class AuthServiceImpl implements AuthService {
         
         // Find user manually since newRefreshToken has lazy loaded user which might fail if accessed outside transactional boundary without init
         User user = newRefreshToken.getUser();
+        if (!user.isActive()) {
+            throw new UnauthorizedException("Account has been deactivated");
+        }
         SecurityUser securityUser = new SecurityUser(user);
         
         String accessToken = tokenProvider.generateAccessToken(securityUser);
@@ -140,11 +147,14 @@ public class AuthServiceImpl implements AuthService {
         }
         
         // Clear cookie
-        Cookie cookie = new Cookie("refresh_token", null);
-        cookie.setPath("/api/auth/refresh");
-        cookie.setHttpOnly(true);
-        cookie.setMaxAge(0);
-        response.addCookie(cookie);
+        ResponseCookie clearCookie = ResponseCookie.from("refresh_token", "")
+                .httpOnly(true)
+                .secure(cookieSecure)
+                .sameSite("Lax")
+                .path("/api/auth/refresh")
+                .maxAge(0)
+                .build();
+        response.addHeader(HttpHeaders.SET_COOKIE, clearCookie.toString());
         
         SecurityContextHolder.clearContext();
     }
@@ -165,12 +175,14 @@ public class AuthServiceImpl implements AuthService {
     }
 
     private void addRefreshTokenCookie(HttpServletResponse response, String refreshToken) {
-        Cookie cookie = new Cookie("refresh_token", refreshToken);
-        cookie.setHttpOnly(true);
-        cookie.setSecure(false); // In production, this should be true (HTTPS only) - managed by a profile or env var ideally
-        cookie.setPath("/api/auth/refresh"); // Only sent to refresh endpoint
-        cookie.setMaxAge((int) (refreshTokenExpiryMs / 1000));
-        response.addCookie(cookie);
+        ResponseCookie cookie = ResponseCookie.from("refresh_token", refreshToken)
+                .httpOnly(true)
+                .secure(cookieSecure)
+                .sameSite("Lax")
+                .path("/api/auth/refresh")
+                .maxAge(refreshTokenExpiryMs / 1000)
+                .build();
+        response.addHeader(HttpHeaders.SET_COOKIE, cookie.toString());
     }
 
     private AuthResponse createAuthResponse(String accessToken, SecurityUser user) {
