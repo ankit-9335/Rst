@@ -73,6 +73,23 @@ npm run dev
 
 See `.env.example` for all required configuration.
 
+## Production Deployment (Docker)
+
+1. Copy `.env.example` to `.env` and populate all production credentials (`MYSQL_ROOT_PASSWORD`, `DATABASE_USERNAME`, `DATABASE_PASSWORD`, `JWT_SECRET`, `CORS_ALLOWED_ORIGINS`, `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`).
+2. Build and launch the full stack (MySQL + Spring Boot `prod` profile + Nginx/React SPA):
+
+```bash
+docker compose -f docker-compose.prod.yml up -d --build
+```
+
+3. Verify service health:
+
+```bash
+docker compose -f docker-compose.prod.yml ps
+```
+
+> Place a TLS-terminating reverse proxy (e.g., Caddy, Nginx with Certbot, or a cloud load balancer) in front of port `80` in production so `app.cookie.secure=true` and HSTS operate over HTTPS.
+
 ## User Roles
 
 | Role | Access |
