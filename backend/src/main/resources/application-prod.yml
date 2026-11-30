@@ -14,9 +14,17 @@ logging:
     org.hibernate: ERROR
 
 app:
+  cookie:
+    secure: true
   cors:
     allowed-origins: ${CORS_ALLOWED_ORIGINS}
   jwt:
     secret: ${JWT_SECRET}
     access-token-expiry: ${JWT_ACCESS_TOKEN_EXPIRY:900000}
     refresh-token-expiry: ${JWT_REFRESH_TOKEN_EXPIRY:604800000}
+
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false
