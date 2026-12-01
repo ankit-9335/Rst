@@ -2,7 +2,8 @@ export enum Role {
   CUSTOMER = 'CUSTOMER',
   OWNER = 'OWNER',
   DELIVERY_PARTNER = 'DELIVERY_PARTNER',
-  ADMIN = 'ADMIN'
+  ADMIN = 'ADMIN',
+  STAFF = 'STAFF'
 }
 
 export interface User {
@@ -75,7 +76,8 @@ export enum OrderStatus {
 
 export enum OrderType {
   DELIVERY = 'DELIVERY',
-  PICKUP = 'PICKUP'
+  PICKUP = 'PICKUP',
+  DINE_IN = 'DINE_IN'
 }
 
 export interface Address {

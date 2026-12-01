@@ -2,5 +2,6 @@ package com.dalchini.order.entity;
 
 public enum OrderType {
     DELIVERY,
-    PICKUP
+    PICKUP,
+    DINE_IN
 }

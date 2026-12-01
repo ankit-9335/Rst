@@ -69,7 +69,20 @@ public class OrderServiceImpl implements OrderService {
         }
 
         if (!restaurant.isOpen() || !restaurant.isAcceptingOrders()) {
-            throw new BadRequestException("Restaurant is not accepting orders right now");
+            throw new BadRequestException("Dalchini is currently closed and not accepting orders right now.");
+        }
+
+        if (restaurant.getOpeningHours() != null && restaurant.getOpeningHours().contains("\"opening\"")) {
+            java.time.LocalTime open = java.time.LocalTime.of(9, 0);
+            java.time.LocalTime close = java.time.LocalTime.of(23, 0);
+            try {
+                com.fasterxml.jackson.databind.JsonNode node = new com.fasterxml.jackson.databind.ObjectMapper().readTree(restaurant.getOpeningHours());
+                if (node.has("opening")) open = java.time.LocalTime.parse(node.get("opening").asText());
+                if (node.has("closing")) close = java.time.LocalTime.parse(node.get("closing").asText());
+            } catch (Exception ignored) {}
+            if (!com.dalchini.restaurant.service.RestaurantServiceImpl.isWithinOperatingHours(open, close)) {
+                throw new BadRequestException("Dalchini is currently closed. We are open daily from " + open + " to " + close + " IST.");
+            }
         }
 
         // Build delivery address snapshot

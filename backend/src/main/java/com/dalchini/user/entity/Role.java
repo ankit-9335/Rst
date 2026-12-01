@@ -4,5 +4,6 @@ public enum Role {
     CUSTOMER,
     OWNER,
     DELIVERY_PARTNER,
-    ADMIN
+    ADMIN,
+    STAFF
 }

@@ -29,6 +29,8 @@ export const LoginPage: React.FC = () => {
         navigate('/owner/dashboard');
       } else if (role === Role.DELIVERY_PARTNER) {
         navigate('/delivery/dashboard');
+      } else if (role === Role.STAFF) {
+        navigate('/staff/dashboard');
       } else {
         navigate('/menu');
       }

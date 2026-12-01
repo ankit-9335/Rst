@@ -3,6 +3,7 @@ import { CustomerRoutes } from './routes/CustomerRoutes';
 import { OwnerRoutes } from './routes/OwnerRoutes';
 import { DeliveryRoutes } from './routes/DeliveryRoutes';
 import { AdminRoutes } from './routes/AdminRoutes';
+import { StaffRoutes } from './routes/StaffRoutes';
 import { LoginPage } from './pages/auth/LoginPage';
 import { RegisterPage } from './pages/auth/RegisterPage';
 import { CustomerLayout } from './components/layout/CustomerLayout';
@@ -21,6 +22,7 @@ function App() {
       {OwnerRoutes}
       {DeliveryRoutes}
       {AdminRoutes}
+      {StaffRoutes}
     </Routes>
   );
 }
