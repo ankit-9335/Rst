@@ -27,26 +27,26 @@ public class CouponController {
     }
 
     @GetMapping("/all")
-    @PreAuthorize("hasAnyRole('OWNER', 'ADMIN')")
+    @PreAuthorize("hasRole('OWNER')")
     public ApiResponse<List<CouponResponse>> getAllCoupons() {
         return ApiResponse.success(couponService.getCoupons(true));
     }
 
     @GetMapping("/{id}")
-    @PreAuthorize("hasAnyRole('OWNER', 'ADMIN')")
+    @PreAuthorize("hasRole('OWNER')")
     public ApiResponse<CouponResponse> getCouponById(@PathVariable Long id) {
         return ApiResponse.success(couponService.getCouponById(id));
     }
 
     @PostMapping
-    @PreAuthorize("hasAnyRole('OWNER', 'ADMIN')")
+    @PreAuthorize("hasRole('OWNER')")
     @ResponseStatus(HttpStatus.CREATED)
     public ApiResponse<CouponResponse> createCoupon(@Valid @RequestBody CouponRequest request) {
         return ApiResponse.success(couponService.createCoupon(request), "Coupon created successfully");
     }
 
     @PutMapping("/{id}")
-    @PreAuthorize("hasAnyRole('OWNER', 'ADMIN')")
+    @PreAuthorize("hasRole('OWNER')")
     public ApiResponse<CouponResponse> updateCoupon(
             @PathVariable Long id,
             @Valid @RequestBody CouponRequest request) {
@@ -54,7 +54,7 @@ public class CouponController {
     }
 
     @PatchMapping("/{id}/active")
-    @PreAuthorize("hasAnyRole('OWNER', 'ADMIN')")
+    @PreAuthorize("hasRole('OWNER')")
     public ApiResponse<CouponResponse> toggleActive(
             @PathVariable Long id,
             @RequestParam boolean active) {
@@ -62,7 +62,7 @@ public class CouponController {
     }
 
     @DeleteMapping("/{id}")
-    @PreAuthorize("hasAnyRole('OWNER', 'ADMIN')")
+    @PreAuthorize("hasRole('OWNER')")
     public ApiResponse<Void> deleteCoupon(@PathVariable Long id) {
         couponService.deleteCoupon(id);
         return ApiResponse.success(null, "Coupon deleted successfully");
