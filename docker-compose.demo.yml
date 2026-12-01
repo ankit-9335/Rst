@@ -1,0 +1,86 @@
+# ==============================================================================
+# Dalchini — Docker Compose (Shareable Demo / Staging without Live Keys)
+# ==============================================================================
+# Uses MockRazorpayPaymentGateway & MockCloudinaryStorageService so you can
+# deploy immediately on any VPS and share http://<SERVER_IP> without live keys.
+#
+# Usage:
+#   docker compose -f docker-compose.demo.yml up -d --build
+# ==============================================================================
+
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: dalchini-mysql-demo
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-dalchini_root_123}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-dalchini_demo}
+      MYSQL_USER: ${DATABASE_USERNAME:-dalchini}
+      MYSQL_PASSWORD: ${DATABASE_PASSWORD:-dalchini_pass_123}
+      MYSQL_CHARACTER_SET_SERVER: utf8mb4
+      MYSQL_COLLATION_SERVER: utf8mb4_unicode_ci
+    volumes:
+      - dalchini_mysql_demo_data:/var/lib/mysql
+    command: >
+      --character-set-server=utf8mb4
+      --collation-server=utf8mb4_unicode_ci
+      --innodb-buffer-pool-size=256M
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-p${MYSQL_ROOT_PASSWORD:-dalchini_root_123}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks:
+      - dalchini-demo-net
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: dalchini-backend-demo
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+    environment:
+      SPRING_PROFILES_ACTIVE: demo
+      DATABASE_URL: jdbc:mysql://mysql:3306/${MYSQL_DATABASE:-dalchini_demo}?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
+      DATABASE_USERNAME: ${DATABASE_USERNAME:-dalchini}
+      DATABASE_PASSWORD: ${DATABASE_PASSWORD:-dalchini_pass_123}
+      JWT_SECRET: ${JWT_SECRET:-dalchini-demo-jwt-secret-key-at-least-32-chars-long}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-*}
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8080/actuator/health"]
+      interval: 30s
+      timeout: 5s
+      start_period: 45s
+      retries: 3
+    networks:
+      - dalchini-demo-net
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        VITE_API_BASE_URL: /api
+    container_name: dalchini-frontend-demo
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "80:80"
+    volumes:
+      - ./docker/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+    networks:
+      - dalchini-demo-net
+
+volumes:
+  dalchini_mysql_demo_data:
+    driver: local
+
+networks:
+  dalchini-demo-net:
+    driver: bridge
