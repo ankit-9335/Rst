@@ -98,7 +98,7 @@ public class OrderServiceImpl implements OrderService {
             if (request.getAddressId() == null) {
                 throw new BadRequestException("Delivery address is required for delivery orders");
             }
-            Address address = addressRepository.findByIdAndUserId(request.getAddressId(), userId)
+            Address address = addressRepository.findByIdAndUserIdAndDeletedAtIsNull(request.getAddressId(), userId)
                     .orElseThrow(() -> new ResourceNotFoundException("Address not found"));
             addressSnapshot = buildAddressSnapshot(address);
         }

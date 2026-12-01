@@ -11,5 +11,6 @@ import java.util.Optional;
 public interface AddressRepository extends JpaRepository<Address, Long> {
     List<Address> findByUserIdAndDeletedAtIsNullOrderByIsDefaultDesc(Long userId);
     Optional<Address> findByIdAndUserId(Long id, Long userId);
+    Optional<Address> findByIdAndUserIdAndDeletedAtIsNull(Long id, Long userId);
     long countByUserIdAndDeletedAtIsNull(Long userId);
 }

@@ -73,6 +73,9 @@ class PaymentServiceTest {
     @Mock
     private RateLimitingService rateLimitingService;
 
+    @Mock
+    private PaymentFailureAuditService paymentFailureAuditService;
+
     @InjectMocks
     private PaymentServiceImpl paymentService;
 
@@ -206,8 +209,7 @@ class PaymentServiceTest {
                 .isInstanceOf(BadRequestException.class)
                 .hasMessageContaining("Invalid payment signature");
 
-        assertThat(payment.getStatus()).isEqualTo(PaymentStatus.FAILED);
-        verify(paymentRepository).save(payment);
+        verify(paymentFailureAuditService).recordFailedSignature(1L, "Signature verification failed");
         assertThat(testOrder.getStatus()).isEqualTo(OrderStatus.PENDING);
     }
 

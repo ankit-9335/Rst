@@ -56,6 +56,10 @@ public class Restaurant extends BaseEntity {
 
     @Builder.Default
     @Column(nullable = false)
+    private boolean manualClosed = false;
+
+    @Builder.Default
+    @Column(nullable = false)
     private boolean isAcceptingOrders = true;
 
     @Column(nullable = false, precision = 10, scale = 2)

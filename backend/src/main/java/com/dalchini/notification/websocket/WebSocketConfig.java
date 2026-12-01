@@ -1,5 +1,9 @@
 package com.dalchini.notification.websocket;
 
+import com.dalchini.delivery.entity.DeliveryAssignmentStatus;
+import com.dalchini.delivery.repository.DeliveryAssignmentRepository;
+import com.dalchini.order.entity.Order;
+import com.dalchini.order.repository.OrderRepository;
 import com.dalchini.security.CustomUserDetailsService;
 import com.dalchini.security.JwtTokenProvider;
 import com.dalchini.security.SecurityUser;
@@ -32,6 +36,8 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 
     private final JwtTokenProvider jwtTokenProvider;
     private final CustomUserDetailsService userDetailsService;
+    private final OrderRepository orderRepository;
+    private final DeliveryAssignmentRepository deliveryAssignmentRepository;
 
     @Value("${app.cors.allowed-origins}")
     private String[] allowedOrigins;
@@ -104,7 +110,7 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
         String role = user.getRole();
         boolean isOwnerOrAdmin = "OWNER".equals(role) || "ADMIN".equals(role);
 
-        if ("/topic/kitchen-orders".equals(destination) && !isOwnerOrAdmin) {
+        if ("/topic/kitchen-orders".equals(destination) && !isOwnerOrAdmin && !"STAFF".equals(role)) {
             throw new AccessDeniedException("Not authorized to subscribe to kitchen orders");
         }
         if ("/topic/delivery-queue".equals(destination) && !isOwnerOrAdmin && !"DELIVERY_PARTNER".equals(role)) {
@@ -114,6 +120,28 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
             String expectedSuffix = "user-" + user.getId();
             if (!destination.endsWith(expectedSuffix) && !isOwnerOrAdmin) {
                 throw new AccessDeniedException("Not authorized to subscribe to another user's channel");
+            }
+        }
+        if (destination.startsWith("/topic/orders/order-")) {
+            if (isOwnerOrAdmin || "STAFF".equals(role)) {
+                return;
+            }
+            Long orderId;
+            try {
+                orderId = Long.parseLong(destination.substring("/topic/orders/order-".length()));
+            } catch (NumberFormatException e) {
+                throw new AccessDeniedException("Invalid order subscription destination");
+            }
+            Order order = orderRepository.findById(orderId)
+                    .orElseThrow(() -> new AccessDeniedException("Order not found"));
+            boolean isOrderCustomer = order.getUser() != null && order.getUser().getId().equals(user.getId());
+            boolean isAssignedPartner = "DELIVERY_PARTNER".equals(role)
+                    && deliveryAssignmentRepository.findFirstByOrderIdAndStatusNot(orderId, DeliveryAssignmentStatus.CANCELLED)
+                            .map(da -> da.getDeliveryPartner() != null && da.getDeliveryPartner().getUser() != null
+                                    && da.getDeliveryPartner().getUser().getId().equals(user.getId()))
+                            .orElse(false);
+            if (!isOrderCustomer && !isAssignedPartner) {
+                throw new AccessDeniedException("Not authorized to subscribe to this order's updates");
             }
         }
     }

@@ -36,7 +36,7 @@ public class AddressServiceImpl implements AddressService {
     @Transactional(readOnly = true)
     public AddressResponse getAddressById(Long id) {
         Long userId = getCurrentUserId();
-        Address address = addressRepository.findByIdAndUserId(id, userId)
+        Address address = addressRepository.findByIdAndUserIdAndDeletedAtIsNull(id, userId)
                 .orElseThrow(() -> new ResourceNotFoundException("Address not found"));
         return mapToResponse(address);
     }
@@ -67,7 +67,7 @@ public class AddressServiceImpl implements AddressService {
     @Transactional
     public AddressResponse updateAddress(Long id, AddressRequest request) {
         Long userId = getCurrentUserId();
-        Address address = addressRepository.findByIdAndUserId(id, userId)
+        Address address = addressRepository.findByIdAndUserIdAndDeletedAtIsNull(id, userId)
                 .orElseThrow(() -> new ResourceNotFoundException("Address not found"));
 
         if (request.isDefault() && !address.isDefault()) {

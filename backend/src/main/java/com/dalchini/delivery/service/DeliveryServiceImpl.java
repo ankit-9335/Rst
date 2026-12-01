@@ -102,7 +102,7 @@ public class DeliveryServiceImpl implements DeliveryService {
             throw new BadRequestException("You already have an active delivery in progress. Complete it before claiming another.");
         }
 
-        Order order = orderRepository.findById(orderId)
+        Order order = orderRepository.findByIdForUpdate(orderId)
                 .orElseThrow(() -> new ResourceNotFoundException("Order not found with id: " + orderId));
 
         if (order.getOrderType() != OrderType.DELIVERY) {
@@ -302,7 +302,7 @@ public class DeliveryServiceImpl implements DeliveryService {
     @Override
     @Transactional
     public DeliveryAssignmentResponse assignOrderToPartner(Long orderId, Long partnerId) {
-        Order order = orderRepository.findById(orderId)
+        Order order = orderRepository.findByIdForUpdate(orderId)
                 .orElseThrow(() -> new ResourceNotFoundException("Order not found with id: " + orderId));
 
         DeliveryPartner partner = deliveryPartnerRepository.findById(partnerId)

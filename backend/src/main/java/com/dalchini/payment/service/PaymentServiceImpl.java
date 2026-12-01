@@ -49,6 +49,7 @@ public class PaymentServiceImpl implements PaymentService {
     private final PaymentGateway paymentGateway;
     private final ObjectMapper objectMapper;
     private final com.dalchini.notification.service.NotificationService notificationService;
+    private final PaymentFailureAuditService paymentFailureAuditService;
 
     @Value("${app.razorpay.key-id:}")
     private String razorpayKeyId;
@@ -137,9 +138,7 @@ public class PaymentServiceImpl implements PaymentService {
         );
 
         if (!isValidSignature) {
-            payment.setStatus(PaymentStatus.FAILED);
-            payment.setFailureReason("Signature verification failed");
-            paymentRepository.save(payment);
+            paymentFailureAuditService.recordFailedSignature(payment.getId(), "Signature verification failed");
             throw new BadRequestException("Invalid payment signature");
         }
 

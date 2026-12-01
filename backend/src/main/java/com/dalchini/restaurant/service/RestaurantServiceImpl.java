@@ -64,6 +64,7 @@ public class RestaurantServiceImpl implements RestaurantService {
     public RestaurantResponse toggleStoreStatus(boolean isOpen) {
         Restaurant restaurant = getInternalRestaurant();
         restaurant.setOpen(isOpen);
+        restaurant.setManualClosed(!isOpen);
         return mapToResponse(restaurantRepository.save(restaurant));
     }
 
@@ -75,11 +76,15 @@ public class RestaurantServiceImpl implements RestaurantService {
         return mapToResponse(restaurantRepository.save(restaurant));
     }
 
-    /** Automatically open store at 9:00 AM IST daily */
+    /** Automatically open store at 9:00 AM IST daily unless manually closed by owner */
     @Scheduled(cron = "0 0 9 * * *", zone = "Asia/Kolkata")
     @Transactional
     public void autoOpenStore() {
         restaurantRepository.findAll().stream().findFirst().ifPresent(r -> {
+            if (r.isManualClosed()) {
+                log.info("Skipping 09:00 IST auto-open because store is manually closed");
+                return;
+            }
             r.setOpen(true);
             r.setAcceptingOrders(true);
             restaurantRepository.save(r);
@@ -135,7 +140,7 @@ public class RestaurantServiceImpl implements RestaurantService {
     private RestaurantResponse mapToResponse(Restaurant restaurant) {
         LocalTime[] hours = parseOperatingHours(restaurant.getOpeningHours());
         boolean withinHours = isWithinOperatingHours(hours[0], hours[1]);
-        boolean effectivelyOpen = restaurant.isOpen() && withinHours;
+        boolean effectivelyOpen = restaurant.isOpen() && !restaurant.isManualClosed() && withinHours;
 
         String fullAddress = restaurant.getAddressLine();
         if (restaurant.getCity() != null && !restaurant.getCity().isBlank()) {

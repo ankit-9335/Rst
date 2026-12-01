@@ -151,7 +151,7 @@ public class AuthServiceImpl implements AuthService {
                 .httpOnly(true)
                 .secure(cookieSecure)
                 .sameSite("Lax")
-                .path("/api/auth/refresh")
+                .path("/api/auth")
                 .maxAge(0)
                 .build();
         response.addHeader(HttpHeaders.SET_COOKIE, clearCookie.toString());
@@ -179,7 +179,7 @@ public class AuthServiceImpl implements AuthService {
                 .httpOnly(true)
                 .secure(cookieSecure)
                 .sameSite("Lax")
-                .path("/api/auth/refresh")
+                .path("/api/auth")
                 .maxAge(refreshTokenExpiryMs / 1000)
                 .build();
         response.addHeader(HttpHeaders.SET_COOKIE, cookie.toString());

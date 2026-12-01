@@ -98,7 +98,9 @@ public class CategoryServiceImpl implements CategoryService {
     public void deleteCategory(Long id) {
         Category category = categoryRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Category not found"));
-        categoryRepository.delete(category);
+        category.setActive(false);
+        category.setDeletedAt(java.time.LocalDateTime.now());
+        categoryRepository.save(category);
     }
 
     private CategoryResponse mapToResponse(Category category) {
