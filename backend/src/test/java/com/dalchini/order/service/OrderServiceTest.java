@@ -2,6 +2,8 @@ package com.dalchini.order.service;
 
 import com.dalchini.address.repository.AddressRepository;
 import com.dalchini.cart.repository.CartRepository;
+import com.dalchini.coupon.repository.CouponRepository;
+import com.dalchini.coupon.repository.CouponUsageRepository;
 import com.dalchini.common.exception.BadRequestException;
 import com.dalchini.common.exception.ForbiddenException;
 import com.dalchini.common.exception.ResourceNotFoundException;
@@ -55,6 +57,12 @@ class OrderServiceTest {
 
     @Mock
     private UserRepository userRepository;
+
+    @Mock
+    private CouponRepository couponRepository;
+
+    @Mock
+    private CouponUsageRepository couponUsageRepository;
 
     @Mock
     private NotificationService notificationService;

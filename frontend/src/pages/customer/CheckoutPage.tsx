@@ -25,6 +25,8 @@ export const CheckoutPage: React.FC = () => {
   const [orderType, setOrderType] = useState<'DELIVERY' | 'PICKUP'>('DELIVERY');
   const [selectedAddressId, setSelectedAddressId] = useState<number | null>(null);
   const [specialInstructions, setSpecialInstructions] = useState('');
+  const [couponInput, setCouponInput] = useState('');
+  const [appliedCoupon, setAppliedCoupon] = useState<{ code: string; discountAmount: number } | null>(null);
   const [isPlacing, setIsPlacing] = useState(false);
 
   // Quick add address form state
@@ -34,10 +36,20 @@ export const CheckoutPage: React.FC = () => {
     recipientName: '',
     phone: '',
     addressLine1: '',
-    city: 'New Delhi',
-    state: 'Delhi',
-    postalCode: '110001',
+    city: '',
+    state: '',
+    postalCode: '',
   });
+
+  const { data: restaurant } = useQuery({
+    queryKey: ['restaurant'],
+    queryFn: async () => (await api.get('/restaurant')).data.data,
+  });
+
+  const baseDeliveryFee = Number(restaurant?.baseDeliveryFee ?? 40);
+  const deliveryFee = orderType === 'DELIVERY' ? baseDeliveryFee : 0;
+  const discount = appliedCoupon?.discountAmount || 0;
+  const totalPayable = Math.max(0, subtotal - discount) + deliveryFee;
 
   const { data: addresses = [], isLoading: addrLoading } = useQuery<AddressItem[]>({
     queryKey: ['addresses'],
@@ -60,6 +72,23 @@ export const CheckoutPage: React.FC = () => {
     },
     onError: (err: any) => toast.error(err?.response?.data?.message || 'Failed to save address'),
   });
+
+  const handleApplyCoupon = async () => {
+    if (!couponInput.trim()) return;
+    try {
+      const res = await api.post(`/coupons/validate?code=${encodeURIComponent(couponInput.trim())}&subtotal=${subtotal}`);
+      const data = res.data.data;
+      if (data?.valid) {
+        setAppliedCoupon({ code: data.code, discountAmount: Number(data.discountAmount || 0) });
+        toast.success(`Coupon ${data.code} applied (-₹${Number(data.discountAmount || 0).toFixed(2)})`);
+      } else {
+        setAppliedCoupon(null);
+        toast.error(data?.message || 'Invalid coupon');
+      }
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || 'Could not validate coupon');
+    }
+  };
 
   const handlePlaceOrder = async () => {
     if (cart.items.length === 0) {
@@ -86,6 +115,7 @@ export const CheckoutPage: React.FC = () => {
       const orderRes = await api.post('/orders', {
         orderType,
         addressId: orderType === 'DELIVERY' ? selectedAddressId : null,
+        couponCode: appliedCoupon?.code || null,
         specialInstructions,
       });
       const order = orderRes.data.data;
@@ -187,11 +217,19 @@ export const CheckoutPage: React.FC = () => {
               />
               <Input
                 label="City"
+                placeholder="e.g. Prayagraj"
                 value={newAddr.city}
                 onChange={(e) => setNewAddr({ ...newAddr, city: e.target.value })}
               />
               <Input
+                label="State"
+                placeholder="e.g. Uttar Pradesh"
+                value={newAddr.state}
+                onChange={(e) => setNewAddr({ ...newAddr, state: e.target.value })}
+              />
+              <Input
                 label="Postal Code"
+                placeholder="e.g. 211008"
                 value={newAddr.postalCode}
                 onChange={(e) => setNewAddr({ ...newAddr, postalCode: e.target.value })}
               />
@@ -206,15 +244,59 @@ export const CheckoutPage: React.FC = () => {
       )}
 
       <div className="bg-surface border border-border rounded-xl p-6 space-y-4">
+        <div className="flex gap-2 items-end">
+          <div className="flex-1">
+            <Input
+              label="Promo / Coupon Code"
+              value={couponInput}
+              onChange={(e) => setCouponInput(e.target.value.toUpperCase())}
+              placeholder="e.g. DALCHINI20"
+            />
+          </div>
+          <Button type="button" variant="outline" onClick={handleApplyCoupon}>
+            Apply
+          </Button>
+          {appliedCoupon && (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                setAppliedCoupon(null);
+                setCouponInput('');
+              }}
+            >
+              Remove
+            </Button>
+          )}
+        </div>
+
         <Input
           label="Special Instructions (optional)"
           value={specialInstructions}
           onChange={(e) => setSpecialInstructions(e.target.value)}
           placeholder="e.g. Extra spicy, ring doorbell"
         />
-        <div className="flex justify-between font-bold text-lg pt-2">
+
+        <div className="space-y-1.5 text-sm border-t border-border pt-3">
+          <div className="flex justify-between text-text-secondary">
+            <span>Subtotal</span>
+            <span>₹{subtotal.toFixed(2)}</span>
+          </div>
+          {discount > 0 && (
+            <div className="flex justify-between text-emerald-700 font-medium">
+              <span>Coupon ({appliedCoupon?.code})</span>
+              <span>-₹{discount.toFixed(2)}</span>
+            </div>
+          )}
+          <div className="flex justify-between text-text-secondary">
+            <span>Delivery Fee</span>
+            <span>₹{deliveryFee.toFixed(2)}</span>
+          </div>
+        </div>
+
+        <div className="flex justify-between font-bold text-lg pt-1">
           <span>Total Payable</span>
-          <span>₹{(subtotal + (orderType === 'DELIVERY' ? 40 : 0)).toFixed(2)}</span>
+          <span>₹{totalPayable.toFixed(2)}</span>
         </div>
         <Button fullWidth size="lg" onClick={handlePlaceOrder} isLoading={isPlacing}>
           Place Order & Pay

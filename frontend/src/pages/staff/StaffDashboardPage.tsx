@@ -133,6 +133,16 @@ export const StaffDashboardPage: React.FC = () => {
     onError: (err: any) => toast.error(err?.response?.data?.message || 'Failed to update status'),
   });
 
+  const recordPaymentMutation = useMutation({
+    mutationFn: async ({ id, method }: { id: number; method: 'CASH' | 'UPI' | 'CARD' }) =>
+      api.post(`/staff/orders/${id}/record-payment?method=${method}`),
+    onSuccess: (res) => {
+      toast.success(res.data?.message || 'Payment recorded');
+      queryClient.invalidateQueries({ queryKey: ['staff-orders'] });
+    },
+    onError: (err: any) => toast.error(err?.response?.data?.message || 'Failed to record payment'),
+  });
+
   const visibleOrders = useMemo(() => {
     return orders.filter((o) => {
       if (orderFilter === 'DINE_IN' && o.orderType !== 'DINE_IN') return false;
@@ -423,8 +433,24 @@ export const StaffDashboardPage: React.FC = () => {
                           fullWidth
                           onClick={() => updateStatusMutation.mutate({ id: order.id, status: 'DELIVERED' })}
                         >
-                          <CheckCircle2 className="w-3.5 h-3.5 mr-1" /> Mark Served & Paid
+                          <CheckCircle2 className="w-3.5 h-3.5 mr-1" /> Mark Served
                         </Button>
+                      )}
+                      {order.status === 'DELIVERED' && (
+                        <div className="w-full flex gap-1.5 pt-1">
+                          {(['CASH', 'UPI', 'CARD'] as const).map((method) => (
+                            <Button
+                              key={method}
+                              size="sm"
+                              variant="outline"
+                              className="flex-1 text-xs"
+                              disabled={recordPaymentMutation.isPending}
+                              onClick={() => recordPaymentMutation.mutate({ id: order.id, method })}
+                            >
+                              Paid {method}
+                            </Button>
+                          ))}
+                        </div>
                       )}
                     </div>
                   </div>

@@ -26,7 +26,7 @@ export const DeliveryHistoryPage: React.FC = () => {
                 <p className="font-bold">{item.orderNumber}</p>
                 <p className="text-xs text-text-secondary">{item.deliveryAddressSnapshot}</p>
               </div>
-              <Badge>{item.status}</Badge>
+              <Badge>{item.assignmentStatus ?? item.status}</Badge>
             </div>
           ))}
         </div>

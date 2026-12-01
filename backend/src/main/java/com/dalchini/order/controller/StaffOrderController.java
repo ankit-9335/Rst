@@ -14,6 +14,9 @@ import com.dalchini.order.dto.StaffOrderRequest;
 import com.dalchini.order.entity.*;
 import com.dalchini.order.repository.OrderRepository;
 import com.dalchini.order.service.OrderService;
+import com.dalchini.payment.entity.Payment;
+import com.dalchini.payment.entity.PaymentStatus;
+import com.dalchini.payment.repository.PaymentRepository;
 import com.dalchini.restaurant.entity.Restaurant;
 import com.dalchini.restaurant.repository.RestaurantRepository;
 import com.dalchini.security.SecurityUser;
@@ -44,6 +47,7 @@ public class StaffOrderController {
     private final RestaurantRepository restaurantRepository;
     private final UserRepository userRepository;
     private final OrderService orderService;
+    private final PaymentRepository paymentRepository;
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
@@ -164,6 +168,35 @@ public class StaffOrderController {
             @PathVariable Long id,
             @Valid @RequestBody OrderStatusUpdateRequest request) {
         return ApiResponse.success(orderService.updateOrderStatus(id, request), "Order status updated");
+    }
+
+    @PostMapping("/{id}/record-payment")
+    @Transactional
+    public ApiResponse<String> recordPayment(
+            @PathVariable Long id,
+            @RequestParam(defaultValue = "CASH") String method) {
+        Order order = orderRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Order not found"));
+
+        if (paymentRepository.findByOrderId(id).filter(p -> p.getStatus() == PaymentStatus.CAPTURED).isPresent()) {
+            throw new BadRequestException("Payment already recorded for this order");
+        }
+
+        String normalizedMethod = method.trim().toUpperCase();
+        if (!normalizedMethod.equals("CASH") && !normalizedMethod.equals("UPI") && !normalizedMethod.equals("CARD")) {
+            throw new BadRequestException("Invalid payment method. Allowed: CASH, UPI, CARD");
+        }
+
+        Payment payment = paymentRepository.findByOrderId(id).orElseGet(Payment::new);
+        payment.setOrder(order);
+        payment.setAmount(order.getTotalAmount());
+        payment.setCurrency("INR");
+        payment.setStatus(PaymentStatus.CAPTURED);
+        payment.setMethod(normalizedMethod);
+        payment.setPaidAt(LocalDateTime.now());
+        paymentRepository.save(payment);
+
+        return ApiResponse.success(normalizedMethod, "Payment recorded via " + normalizedMethod);
     }
 
     private String escapeJson(String s) {

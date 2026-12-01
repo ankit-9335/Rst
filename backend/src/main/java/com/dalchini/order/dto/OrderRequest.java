@@ -18,5 +18,7 @@ public class OrderRequest {
     /** Required when orderType = DELIVERY */
     private Long addressId;
 
+    private String couponCode;
+
     private String specialInstructions;
 }

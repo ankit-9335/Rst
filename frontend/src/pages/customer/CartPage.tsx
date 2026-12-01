@@ -1,6 +1,8 @@
 import React from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
 import { Trash2, Plus, Minus, ShoppingBag } from 'lucide-react';
+import api from '../../lib/axios';
 import { useCart } from '../../hooks/useCart';
 import { useAuth } from '../../hooks/useAuth';
 import { Button } from '../../components/ui';
@@ -10,7 +12,12 @@ export const CartPage: React.FC = () => {
   const { isAuthenticated } = useAuth();
   const navigate = useNavigate();
 
-  const deliveryFee = cart.items.length > 0 ? 40 : 0;
+  const { data: restaurant } = useQuery({
+    queryKey: ['restaurant'],
+    queryFn: async () => (await api.get('/restaurant')).data.data,
+  });
+
+  const deliveryFee = cart.items.length > 0 ? Number(restaurant?.baseDeliveryFee ?? 40) : 0;
   const total = subtotal + deliveryFee;
 
   if (cart.items.length === 0) {

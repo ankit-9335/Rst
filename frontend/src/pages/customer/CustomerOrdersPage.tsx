@@ -6,7 +6,8 @@ import { Badge, Button, Spinner } from '../../components/ui';
 
 interface OrderItemSummary {
   id: number;
-  foodNameSnapshot: string;
+  foodName?: string;
+  foodNameSnapshot?: string;
   quantity: number;
   itemTotal: number;
 }
@@ -75,7 +76,7 @@ export const CustomerOrdersPage: React.FC = () => {
                 <div className="text-sm text-text-secondary border-t border-border pt-2">
                   {order.items.map((item) => (
                     <div key={item.id} className="flex justify-between">
-                      <span>{item.quantity}x {item.foodNameSnapshot}</span>
+                      <span>{item.quantity}x {item.foodName ?? item.foodNameSnapshot}</span>
                       <span>₹{Number(item.itemTotal).toFixed(2)}</span>
                     </div>
                   ))}

@@ -10,6 +10,11 @@ import com.dalchini.common.exception.BadRequestException;
 import com.dalchini.common.exception.ForbiddenException;
 import com.dalchini.common.exception.ResourceNotFoundException;
 import com.dalchini.common.util.MoneyUtil;
+import com.dalchini.coupon.entity.Coupon;
+import com.dalchini.coupon.entity.CouponUsage;
+import com.dalchini.coupon.entity.DiscountType;
+import com.dalchini.coupon.repository.CouponRepository;
+import com.dalchini.coupon.repository.CouponUsageRepository;
 import com.dalchini.order.dto.*;
 import com.dalchini.order.entity.*;
 import com.dalchini.order.repository.OrderRepository;
@@ -37,6 +42,8 @@ public class OrderServiceImpl implements OrderService {
     private final AddressRepository addressRepository;
     private final RestaurantRepository restaurantRepository;
     private final UserRepository userRepository;
+    private final CouponRepository couponRepository;
+    private final CouponUsageRepository couponUsageRepository;
     private final com.dalchini.notification.service.NotificationService notificationService;
 
     // Valid state transitions: from -> set of allowed next states
@@ -44,7 +51,7 @@ public class OrderServiceImpl implements OrderService {
             OrderStatus.PENDING, Set.of(OrderStatus.CONFIRMED, OrderStatus.CANCELLED),
             OrderStatus.CONFIRMED, Set.of(OrderStatus.PREPARING, OrderStatus.CANCELLED),
             OrderStatus.PREPARING, Set.of(OrderStatus.READY_FOR_PICKUP, OrderStatus.CANCELLED),
-            OrderStatus.READY_FOR_PICKUP, Set.of(OrderStatus.PICKED_UP, OrderStatus.OUT_FOR_DELIVERY, OrderStatus.CANCELLED),
+            OrderStatus.READY_FOR_PICKUP, Set.of(OrderStatus.PICKED_UP, OrderStatus.OUT_FOR_DELIVERY, OrderStatus.DELIVERED, OrderStatus.CANCELLED),
             OrderStatus.PICKED_UP, Set.of(OrderStatus.DELIVERED),
             OrderStatus.OUT_FOR_DELIVERY, Set.of(OrderStatus.DELIVERED, OrderStatus.CANCELLED)
     );
@@ -166,16 +173,49 @@ public class OrderServiceImpl implements OrderService {
 
         BigDecimal deliveryFee = request.getOrderType() == OrderType.DELIVERY
                 ? restaurant.getDeliveryFee() : BigDecimal.ZERO;
-        BigDecimal taxAmount = MoneyUtil.calculateTaxComponent(subtotal, restaurant.getTaxRatePercent());
-
-        // MRP is tax-inclusive, so total = subtotal + deliveryFee
-        BigDecimal totalAmount = subtotal.add(deliveryFee);
 
         // Validate minimum order
         if (subtotal.compareTo(restaurant.getMinOrderAmount()) < 0) {
             throw new BadRequestException(
                     "Minimum order amount is ₹" + restaurant.getMinOrderAmount().toPlainString());
         }
+
+        // Apply coupon if provided (F09)
+        BigDecimal discountAmount = BigDecimal.ZERO;
+        Coupon appliedCoupon = null;
+        String couponCodeSnapshot = null;
+        if (request.getCouponCode() != null && !request.getCouponCode().trim().isEmpty()) {
+            String cleanCode = request.getCouponCode().trim().toUpperCase();
+            appliedCoupon = couponRepository.findByCodeAndDeletedAtIsNull(cleanCode)
+                    .orElseThrow(() -> new BadRequestException("Invalid coupon code: " + cleanCode));
+            LocalDateTime now = LocalDateTime.now();
+            if (!appliedCoupon.isActive() || now.isBefore(appliedCoupon.getValidFrom()) || now.isAfter(appliedCoupon.getValidUntil())) {
+                throw new BadRequestException("Coupon is inactive or expired");
+            }
+            if (appliedCoupon.getTotalUsageLimit() != null && appliedCoupon.getTimesUsed() >= appliedCoupon.getTotalUsageLimit()) {
+                throw new BadRequestException("Coupon usage limit reached");
+            }
+            if (appliedCoupon.getMinOrderAmount() != null && subtotal.compareTo(appliedCoupon.getMinOrderAmount()) < 0) {
+                throw new BadRequestException("Minimum order amount of ₹" + appliedCoupon.getMinOrderAmount().toPlainString() + " required for this coupon");
+            }
+            long userUsage = couponUsageRepository.countByCouponIdAndUserId(appliedCoupon.getId(), userId);
+            if (userUsage >= appliedCoupon.getPerUserLimit()) {
+                throw new BadRequestException("You have already used this coupon the maximum allowed times");
+            }
+            if (appliedCoupon.getDiscountType() == DiscountType.PERCENTAGE) {
+                discountAmount = MoneyUtil.calculateDiscount(subtotal, appliedCoupon.getDiscountValue());
+                if (appliedCoupon.getMaxDiscountAmount() != null && discountAmount.compareTo(appliedCoupon.getMaxDiscountAmount()) > 0) {
+                    discountAmount = appliedCoupon.getMaxDiscountAmount();
+                }
+            } else {
+                discountAmount = appliedCoupon.getDiscountValue().min(subtotal);
+            }
+            couponCodeSnapshot = cleanCode;
+        }
+
+        BigDecimal discountedSubtotal = subtotal.subtract(discountAmount).max(BigDecimal.ZERO);
+        BigDecimal taxAmount = MoneyUtil.calculateTaxComponent(discountedSubtotal, restaurant.getTaxRatePercent());
+        BigDecimal totalAmount = discountedSubtotal.add(deliveryFee);
 
         // Create order
         Order order = new Order();
@@ -184,10 +224,13 @@ public class OrderServiceImpl implements OrderService {
         order.setOrderType(request.getOrderType());
         order.setDeliveryAddressSnapshot(addressSnapshot);
         order.setSubtotal(subtotal);
-        order.setDiscountAmount(BigDecimal.ZERO);
+        order.setDiscountAmount(discountAmount);
         order.setTaxAmount(taxAmount);
         order.setDeliveryFee(deliveryFee);
         order.setTotalAmount(totalAmount);
+        order.setCoupon(appliedCoupon);
+        order.setCouponCodeSnapshot(couponCodeSnapshot);
+        order.setCouponDiscountSnapshot(appliedCoupon != null ? discountAmount : null);
         order.setSpecialInstructions(com.dalchini.common.util.SanitizationUtil.sanitizeText(request.getSpecialInstructions()));
         order.setPlacedAt(LocalDateTime.now());
         order.setUser(user);
@@ -200,6 +243,17 @@ public class OrderServiceImpl implements OrderService {
         order.setItems(orderItems);
 
         Order savedOrder = orderRepository.save(order);
+
+        if (appliedCoupon != null) {
+            appliedCoupon.setTimesUsed(appliedCoupon.getTimesUsed() + 1);
+            couponRepository.save(appliedCoupon);
+            couponUsageRepository.save(CouponUsage.builder()
+                    .coupon(appliedCoupon)
+                    .user(user)
+                    .order(savedOrder)
+                    .discountApplied(discountAmount)
+                    .build());
+        }
 
         // Create initial status history
         OrderStatusHistory history = OrderStatusHistory.builder()

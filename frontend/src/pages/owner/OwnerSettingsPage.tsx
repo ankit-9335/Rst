@@ -21,7 +21,7 @@ export const OwnerSettingsPage: React.FC = () => {
   });
 
   const toggleOrdersMutation = useMutation({
-    mutationFn: async (accepting: boolean) => api.patch(`/restaurant/orders-status?acceptingOrders=${accepting}`),
+    mutationFn: async (accepting: boolean) => api.patch(`/restaurant/orders-status?accepting=${accepting}`),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['restaurant'] });
       toast.success('Order acceptance updated');
@@ -38,7 +38,7 @@ export const OwnerSettingsPage: React.FC = () => {
       <h1 className="text-2xl font-bold text-text-primary">Restaurant Settings</h1>
       <div className="bg-surface border border-border rounded-xl p-6 space-y-4">
         <h2 className="font-bold text-lg">{restaurant?.name}</h2>
-        <p className="text-sm text-text-secondary">{restaurant?.addressLine}, {restaurant?.city}</p>
+        <p className="text-sm text-text-secondary">{restaurant?.address || 'Address not configured'}</p>
         <div className="flex items-center justify-between pt-4 border-t border-border">
           <div>
             <p className="font-semibold">Store Open</p>
