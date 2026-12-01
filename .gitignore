@@ -54,3 +54,4 @@ docker/mysql/data/
 *.sql
 *.sql.gz
 !docker/mysql/init/*.sql
+!backend/src/main/resources/db/migration/*.sql
