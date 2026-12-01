@@ -26,6 +26,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -48,6 +49,9 @@ public class PaymentServiceImpl implements PaymentService {
     private final PaymentGateway paymentGateway;
     private final ObjectMapper objectMapper;
     private final com.dalchini.notification.service.NotificationService notificationService;
+
+    @Value("${app.razorpay.key-id:}")
+    private String razorpayKeyId;
     private final com.dalchini.security.RateLimitingService rateLimitingService;
 
     @Override
@@ -140,23 +144,29 @@ public class PaymentServiceImpl implements PaymentService {
         }
 
         Map<String, Object> paymentDetails = paymentGateway.fetchPaymentDetails(request.getRazorpayPaymentId());
+        if (paymentDetails == null || paymentDetails.isEmpty()) {
+            throw new BadRequestException("Could not verify payment details from gateway");
+        }
         Object gatewayStatusObj = paymentDetails.get("status");
-        if (gatewayStatusObj != null) {
-            String gatewayStatus = gatewayStatusObj.toString();
-            if (!"captured".equalsIgnoreCase(gatewayStatus) && !"authorized".equalsIgnoreCase(gatewayStatus)) {
-                throw new BadRequestException("Payment is not captured on gateway. Status: " + gatewayStatus);
-            }
+        if (gatewayStatusObj == null || !"captured".equalsIgnoreCase(gatewayStatusObj.toString())) {
+            throw new BadRequestException("Payment is not captured on gateway. Status: " + gatewayStatusObj);
         }
         Object gatewayOrderIdObj = paymentDetails.get("order_id");
-        if (gatewayOrderIdObj != null && !payment.getRazorpayOrderId().equals(gatewayOrderIdObj.toString())) {
+        if (gatewayOrderIdObj == null || !payment.getRazorpayOrderId().equals(gatewayOrderIdObj.toString())) {
             throw new BadRequestException("Gateway payment order_id mismatch");
         }
         Object gatewayAmountObj = paymentDetails.get("amount");
-        if (gatewayAmountObj instanceof Number amountNum) {
-            long expectedPaise = com.dalchini.common.util.MoneyUtil.toPaise(payment.getAmount());
-            if (amountNum.longValue() != expectedPaise) {
-                throw new BadRequestException("Gateway payment amount mismatch");
-            }
+        if (!(gatewayAmountObj instanceof Number amountNum)) {
+            throw new BadRequestException("Gateway payment amount is missing");
+        }
+        long expectedPaise = com.dalchini.common.util.MoneyUtil.toPaise(payment.getAmount());
+        if (amountNum.longValue() != expectedPaise) {
+            throw new BadRequestException("Gateway payment amount mismatch");
+        }
+        Object gatewayCurrencyObj = paymentDetails.get("currency");
+        String expectedCurrency = payment.getCurrency() != null ? payment.getCurrency() : "INR";
+        if (gatewayCurrencyObj == null || !expectedCurrency.equalsIgnoreCase(gatewayCurrencyObj.toString())) {
+            throw new BadRequestException("Gateway payment currency mismatch");
         }
         String method = (String) paymentDetails.getOrDefault("method", "razorpay");
 
@@ -235,10 +245,12 @@ public class PaymentServiceImpl implements PaymentService {
         );
 
         Object refundStatusObj = gatewayRefund.get("status");
-        if (refundStatusObj != null && "failed".equalsIgnoreCase(refundStatusObj.toString())) {
+        String gatewayRefundStatus = refundStatusObj != null ? refundStatusObj.toString() : "pending";
+        if ("failed".equalsIgnoreCase(gatewayRefundStatus)) {
             throw new com.dalchini.common.exception.PaymentException("Payment gateway rejected refund request");
         }
 
+        boolean isProcessed = "processed".equalsIgnoreCase(gatewayRefundStatus);
         String razorpayRefundId = (String) gatewayRefund.get("id");
         Long currentUserId = getCurrentUserId();
         User currentUser = userRepository.findById(currentUserId).orElse(null);
@@ -251,20 +263,21 @@ public class PaymentServiceImpl implements PaymentService {
                 .build());
 
         refund.setRazorpayRefundId(razorpayRefundId);
-        refund.setStatus(RefundStatus.PROCESSED);
+        refund.setStatus(isProcessed ? RefundStatus.PROCESSED : RefundStatus.INITIATED);
         refund.setReason(sanitizedReason);
         refund.setInitiatedAt(LocalDateTime.now());
-        refund.setProcessedAt(LocalDateTime.now());
+        refund.setProcessedAt(isProcessed ? LocalDateTime.now() : null);
         refund.setGatewayResponse(serializeJson(gatewayRefund));
 
         Refund savedRefund = refundRepository.save(refund);
 
-        payment.setStatus(PaymentStatus.REFUNDED);
-        paymentRepository.save(payment);
-
-        notificationService.sendNotification(order.getUser(), "Refund Processed",
-                "A refund of ₹" + savedRefund.getAmount() + " has been processed for order " + order.getOrderNumber(),
-                com.dalchini.notification.entity.NotificationType.REFUND_PROCESSED, "ORDER", order.getId());
+        if (isProcessed) {
+            payment.setStatus(PaymentStatus.REFUNDED);
+            paymentRepository.save(payment);
+            notificationService.sendNotification(order.getUser(), "Refund Processed",
+                    "A refund of ₹" + savedRefund.getAmount() + " has been processed for order " + order.getOrderNumber(),
+                    com.dalchini.notification.entity.NotificationType.REFUND_PROCESSED, "ORDER", order.getId());
+        }
 
         return RefundResponse.builder()
                 .id(savedRefund.getId())
@@ -399,6 +412,7 @@ public class PaymentServiceImpl implements PaymentService {
                 .orderNumber(payment.getOrder().getOrderNumber())
                 .razorpayOrderId(payment.getRazorpayOrderId())
                 .razorpayPaymentId(payment.getRazorpayPaymentId())
+                .razorpayKeyId(razorpayKeyId)
                 .amount(payment.getAmount())
                 .currency(payment.getCurrency())
                 .status(payment.getStatus())

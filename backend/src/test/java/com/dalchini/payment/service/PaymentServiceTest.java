@@ -159,12 +159,20 @@ class PaymentServiceTest {
         payment.setId(1L);
         payment.setOrder(testOrder);
         payment.setRazorpayOrderId("order_rzp_123");
+        payment.setAmount(new BigDecimal("450.00"));
+        payment.setCurrency("INR");
         payment.setStatus(PaymentStatus.CREATED);
 
         when(orderRepository.findById(10L)).thenReturn(Optional.of(testOrder));
         when(paymentRepository.findByOrderId(10L)).thenReturn(Optional.of(payment));
         when(paymentGateway.verifySignature("order_rzp_123", "pay_rzp_456", "valid_sig")).thenReturn(true);
-        when(paymentGateway.fetchPaymentDetails("pay_rzp_456")).thenReturn(Map.of("method", "upi"));
+        when(paymentGateway.fetchPaymentDetails("pay_rzp_456")).thenReturn(Map.of(
+                "status", "captured",
+                "order_id", "order_rzp_123",
+                "amount", 45000L,
+                "currency", "INR",
+                "method", "upi"
+        ));
         when(paymentRepository.save(any(Payment.class))).thenAnswer(inv -> inv.getArgument(0));
 
         PaymentResponse response = paymentService.verifyPayment(request);
@@ -253,11 +261,37 @@ class PaymentServiceTest {
         when(paymentGateway.verifySignature("order_rzp_123", "pay_rzp_456", "valid_sig")).thenReturn(true);
         // Gateway reports only 100 paise (₹1.00) instead of 45000 paise (₹450.00)
         when(paymentGateway.fetchPaymentDetails("pay_rzp_456"))
-                .thenReturn(Map.of("status", "captured", "amount", 100L, "order_id", "order_rzp_123"));
+                .thenReturn(Map.of("status", "captured", "amount", 100L, "order_id", "order_rzp_123", "currency", "INR"));
 
         assertThatThrownBy(() -> paymentService.verifyPayment(request))
                 .isInstanceOf(BadRequestException.class)
                 .hasMessageContaining("amount mismatch");
+
+        assertThat(testOrder.getStatus()).isEqualTo(OrderStatus.PENDING);
+    }
+
+    @Test
+    @DisplayName("verifyPayment rejects authorized status that is not captured")
+    void testVerifyPaymentRejectsAuthorizedStatus() {
+        VerifyPaymentRequest request = new VerifyPaymentRequest(10L, "order_rzp_123", "pay_rzp_456", "valid_sig");
+
+        Payment payment = new Payment();
+        payment.setId(1L);
+        payment.setOrder(testOrder);
+        payment.setRazorpayOrderId("order_rzp_123");
+        payment.setAmount(new BigDecimal("450.00"));
+        payment.setCurrency("INR");
+        payment.setStatus(PaymentStatus.CREATED);
+
+        when(orderRepository.findById(10L)).thenReturn(Optional.of(testOrder));
+        when(paymentRepository.findByOrderId(10L)).thenReturn(Optional.of(payment));
+        when(paymentGateway.verifySignature("order_rzp_123", "pay_rzp_456", "valid_sig")).thenReturn(true);
+        when(paymentGateway.fetchPaymentDetails("pay_rzp_456"))
+                .thenReturn(Map.of("status", "authorized", "amount", 45000L, "order_id", "order_rzp_123", "currency", "INR"));
+
+        assertThatThrownBy(() -> paymentService.verifyPayment(request))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessageContaining("not captured");
 
         assertThat(testOrder.getStatus()).isEqualTo(OrderStatus.PENDING);
     }

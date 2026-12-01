@@ -120,23 +120,55 @@ export const CheckoutPage: React.FC = () => {
       });
       const order = orderRes.data.data;
 
-      // 2. Initiate & verify mock payment in demo mode
+      // 2. Initiate Razorpay payment & open real Razorpay Checkout (F02)
       const initRes = await api.post('/payments/initiate', { orderId: order.id });
       const payment = initRes.data.data;
 
-      await api.post('/payments/verify', {
-        orderId: order.id,
-        razorpayOrderId: payment.razorpayOrderId,
-        razorpayPaymentId: 'pay_demo_' + Date.now(),
-        razorpaySignature: 'demo_signature_verified',
-      });
+      const RazorpayCtor = (window as any).Razorpay;
+      if (!RazorpayCtor || !payment?.razorpayKeyId) {
+        toast.error('Payment gateway is not configured or failed to load.');
+        setIsPlacing(false);
+        return;
+      }
 
-      clearCart();
-      toast.success(`Order ${order.orderNumber} placed & paid!`);
-      navigate('/orders');
+      const rzp = new RazorpayCtor({
+        key: payment.razorpayKeyId,
+        amount: Math.round(Number(payment.amount) * 100),
+        currency: payment.currency || 'INR',
+        name: 'DALCHINI — The Taste of India',
+        description: `Order ${order.orderNumber}`,
+        order_id: payment.razorpayOrderId,
+        handler: async (rzpResponse: any) => {
+          try {
+            await api.post('/payments/verify', {
+              orderId: order.id,
+              razorpayOrderId: rzpResponse.razorpay_order_id,
+              razorpayPaymentId: rzpResponse.razorpay_payment_id,
+              razorpaySignature: rzpResponse.razorpay_signature,
+            });
+            clearCart();
+            toast.success(`Order ${order.orderNumber} placed & paid!`);
+            navigate('/orders');
+          } catch (verifyErr: any) {
+            toast.error(verifyErr?.response?.data?.message || 'Payment verification failed');
+          } finally {
+            setIsPlacing(false);
+          }
+        },
+        modal: {
+          ondismiss: () => {
+            toast.error('Payment window closed. Your order is saved as pending.');
+            setIsPlacing(false);
+          },
+        },
+      });
+      rzp.on('payment.failed', (resp: any) => {
+        toast.error(resp?.error?.description || 'Payment failed');
+        setIsPlacing(false);
+      });
+      rzp.open();
     } catch (err: any) {
       toast.error(err?.response?.data?.message || 'Checkout failed');
-    } finally {
       setIsPlacing(false);
     }
   };

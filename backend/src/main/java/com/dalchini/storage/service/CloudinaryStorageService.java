@@ -39,11 +39,14 @@ public class CloudinaryStorageService implements StorageService {
     private String apiSecret;
 
     private Cloudinary cloudinary;
+    private boolean enabled = false;
 
     @PostConstruct
     public void init() {
         if (!StringUtils.hasText(cloudName) || !StringUtils.hasText(apiKey) || !StringUtils.hasText(apiSecret)) {
-            throw new IllegalStateException("Cloudinary credentials (cloud-name, api-key, api-secret) must be configured in production");
+            log.warn("Cloudinary credentials are not configured; image upload service is starting in disabled mode.");
+            this.enabled = false;
+            return;
         }
         this.cloudinary = new Cloudinary(ObjectUtils.asMap(
                 "cloud_name", cloudName,
@@ -51,11 +54,13 @@ public class CloudinaryStorageService implements StorageService {
                 "api_secret", apiSecret,
                 "secure", true
         ));
+        this.enabled = true;
     }
 
     // Package-private constructor for unit testing
     CloudinaryStorageService(Cloudinary cloudinary) {
         this.cloudinary = cloudinary;
+        this.enabled = (cloudinary != null);
     }
 
     @SuppressWarnings("unused")
@@ -64,6 +69,9 @@ public class CloudinaryStorageService implements StorageService {
 
     @Override
     public String uploadImage(MultipartFile file, String folder) {
+        if (!enabled || cloudinary == null) {
+            throw new BadRequestException("Image upload is disabled because Cloudinary credentials are not configured");
+        }
         if (file == null || file.isEmpty()) {
             throw new BadRequestException("Image file cannot be empty");
         }

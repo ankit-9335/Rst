@@ -19,6 +19,7 @@ public class PaymentResponse {
     private String orderNumber;
     private String razorpayOrderId;
     private String razorpayPaymentId;
+    private String razorpayKeyId;
     private BigDecimal amount;
     private String currency;
     private PaymentStatus status;
