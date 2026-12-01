@@ -2,6 +2,10 @@ import { Route } from 'react-router-dom';
 import { CustomerLayout } from '../components/layout/CustomerLayout';
 import { HomePage } from '../pages/customer/HomePage';
 import { MenuPage } from '../pages/customer/MenuPage';
+import { CartPage } from '../pages/customer/CartPage';
+import { CheckoutPage } from '../pages/customer/CheckoutPage';
+import { CustomerOrdersPage } from '../pages/customer/CustomerOrdersPage';
+import { CustomerProfilePage } from '../pages/customer/CustomerProfilePage';
 import { ProtectedRoute } from './ProtectedRoute';
 import { Role } from '../types';
 
@@ -9,13 +13,13 @@ export const CustomerRoutes = (
   <Route element={<CustomerLayout />}>
     <Route index element={<HomePage />} />
     <Route path="menu" element={<MenuPage />} />
-    <Route path="cart" element={<div>Cart</div>} />
-    <Route element={<ProtectedRoute allowedRoles={[Role.CUSTOMER]} />}>
-      <Route path="checkout" element={<div>Checkout</div>} />
-      <Route path="orders" element={<div>Orders</div>} />
-      <Route path="orders/:id" element={<div>Order Detail</div>} />
-      <Route path="profile" element={<div>Profile</div>} />
-      <Route path="profile/addresses" element={<div>Addresses</div>} />
+    <Route path="cart" element={<CartPage />} />
+    <Route element={<ProtectedRoute allowedRoles={[Role.CUSTOMER, Role.OWNER, Role.ADMIN, Role.DELIVERY_PARTNER]} />}>
+      <Route path="checkout" element={<CheckoutPage />} />
+      <Route path="orders" element={<CustomerOrdersPage />} />
+      <Route path="orders/:id" element={<CustomerOrdersPage />} />
+      <Route path="profile" element={<CustomerProfilePage />} />
+      <Route path="profile/addresses" element={<CustomerProfilePage />} />
     </Route>
   </Route>
 );

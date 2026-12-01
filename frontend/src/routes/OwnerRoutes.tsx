@@ -1,6 +1,11 @@
-import { Route } from 'react-router-dom';
+import { Route, Navigate } from 'react-router-dom';
 import { DashboardLayout } from '../components/layout/DashboardLayout';
 import { ProtectedRoute } from './ProtectedRoute';
+import { OwnerDashboardPage } from '../pages/owner/OwnerDashboardPage';
+import { OwnerOrdersPage } from '../pages/owner/OwnerOrdersPage';
+import { OwnerMenuPage } from '../pages/owner/OwnerMenuPage';
+import { OwnerCouponsPage } from '../pages/owner/OwnerCouponsPage';
+import { OwnerSettingsPage } from '../pages/owner/OwnerSettingsPage';
 import { Role } from '../types';
 
 const ownerNav = [
@@ -14,14 +19,13 @@ const ownerNav = [
 export const OwnerRoutes = (
   <Route path="owner" element={<ProtectedRoute allowedRoles={[Role.OWNER, Role.ADMIN]} />}>
     <Route element={<DashboardLayout navItems={ownerNav} />}>
-      <Route path="dashboard" element={<div>Owner Dashboard</div>} />
-      <Route path="orders" element={<div>Orders</div>} />
-      <Route path="orders/:id" element={<div>Order Detail</div>} />
-      <Route path="menu" element={<div>Menu Management</div>} />
-      <Route path="menu/foods/new" element={<div>Add Food</div>} />
-      <Route path="menu/foods/:id" element={<div>Edit Food</div>} />
-      <Route path="coupons" element={<div>Coupons</div>} />
-      <Route path="settings" element={<div>Restaurant Settings</div>} />
+      <Route index element={<Navigate to="dashboard" replace />} />
+      <Route path="dashboard" element={<OwnerDashboardPage />} />
+      <Route path="orders" element={<OwnerOrdersPage />} />
+      <Route path="orders/:id" element={<OwnerOrdersPage />} />
+      <Route path="menu" element={<OwnerMenuPage />} />
+      <Route path="coupons" element={<OwnerCouponsPage />} />
+      <Route path="settings" element={<OwnerSettingsPage />} />
     </Route>
   </Route>
 );
