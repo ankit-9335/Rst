@@ -120,9 +120,22 @@ export const CheckoutPage: React.FC = () => {
       });
       const order = orderRes.data.data;
 
-      // 2. Initiate Razorpay payment & open real Razorpay Checkout (F02)
+      // 2. Initiate Razorpay payment & open real Razorpay Checkout (F02 / F50)
       const initRes = await api.post('/payments/initiate', { orderId: order.id });
       const payment = initRes.data.data;
+
+      if (payment?.razorpayOrderId?.startsWith('order_mock_')) {
+        await api.post('/payments/verify', {
+          orderId: order.id,
+          razorpayOrderId: payment.razorpayOrderId,
+          razorpayPaymentId: 'pay_mock_' + Date.now(),
+          razorpaySignature: 'mock_signature',
+        });
+        clearCart();
+        toast.success(`Order ${order.orderNumber} placed & paid (Mock Gateway)!`);
+        navigate('/orders');
+        return;
+      }
 
       const RazorpayCtor = (window as any).Razorpay;
       if (!RazorpayCtor || !payment?.razorpayKeyId) {

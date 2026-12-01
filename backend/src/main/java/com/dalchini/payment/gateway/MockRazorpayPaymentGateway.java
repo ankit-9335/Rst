@@ -15,16 +15,25 @@ import java.util.UUID;
 @Profile("!prod")
 public class MockRazorpayPaymentGateway implements PaymentGateway {
 
+    private String lastOrderId;
+    private Long lastAmountPaise;
+    private String lastCurrency = "INR";
+
     @Override
     public Map<String, Object> createOrder(BigDecimal amount, String currency, String receipt) {
         log.info("[MOCK RAZORPAY] Creating order with amount: {}, currency: {}, receipt: {}", amount, currency, receipt);
         String mockRazorpayOrderId = "order_mock_" + UUID.randomUUID().toString().replace("-", "").substring(0, 14);
+        long amountPaise = MoneyUtil.toPaise(amount);
+        String resolvedCurrency = currency != null ? currency : "INR";
+        this.lastOrderId = mockRazorpayOrderId;
+        this.lastAmountPaise = amountPaise;
+        this.lastCurrency = resolvedCurrency;
         
         Map<String, Object> response = new HashMap<>();
         response.put("id", mockRazorpayOrderId);
         response.put("entity", "order");
-        response.put("amount", MoneyUtil.toPaise(amount));
-        response.put("currency", currency != null ? currency : "INR");
+        response.put("amount", amountPaise);
+        response.put("currency", resolvedCurrency);
         response.put("receipt", receipt);
         response.put("status", "created");
         return response;
@@ -50,6 +59,13 @@ public class MockRazorpayPaymentGateway implements PaymentGateway {
         response.put("id", razorpayPaymentId);
         response.put("status", "captured");
         response.put("method", "upi");
+        if (lastOrderId != null) {
+            response.put("order_id", lastOrderId);
+        }
+        if (lastAmountPaise != null) {
+            response.put("amount", lastAmountPaise);
+        }
+        response.put("currency", lastCurrency);
         return response;
     }
 

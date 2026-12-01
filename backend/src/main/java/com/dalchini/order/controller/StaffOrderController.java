@@ -34,6 +34,7 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 @RestController
@@ -175,11 +176,30 @@ public class StaffOrderController {
     public ApiResponse<String> recordPayment(
             @PathVariable Long id,
             @RequestParam(defaultValue = "CASH") String method) {
-        Order order = orderRepository.findById(id)
+        Order order = orderRepository.findByIdForUpdate(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Order not found"));
 
-        if (paymentRepository.findByOrderId(id).filter(p -> p.getStatus() == PaymentStatus.CAPTURED).isPresent()) {
-            throw new BadRequestException("Payment already recorded for this order");
+        Restaurant staffRestaurant = restaurantRepository.findAll().stream().findFirst()
+                .orElseThrow(() -> new ResourceNotFoundException("Restaurant configuration not found"));
+        if (order.getRestaurant() == null || !order.getRestaurant().getId().equals(staffRestaurant.getId())) {
+            throw new ResourceNotFoundException("Order not found");
+        }
+        if (order.getOrderType() != OrderType.DINE_IN) {
+            throw new BadRequestException("POS tender recording is only allowed for DINE_IN orders");
+        }
+        if (order.getStatus() != OrderStatus.DELIVERED) {
+            throw new BadRequestException("Order must be marked served before recording POS payment");
+        }
+
+        Optional<Payment> existingPayment = paymentRepository.findByOrderId(id);
+        if (existingPayment.isPresent()) {
+            Payment ep = existingPayment.get();
+            if (ep.getRazorpayOrderId() != null) {
+                throw new BadRequestException("Online gateway payment already exists for this order");
+            }
+            if (ep.getStatus() == PaymentStatus.CAPTURED) {
+                throw new BadRequestException("Payment already recorded for this order");
+            }
         }
 
         String normalizedMethod = method.trim().toUpperCase();
@@ -187,7 +207,7 @@ public class StaffOrderController {
             throw new BadRequestException("Invalid payment method. Allowed: CASH, UPI, CARD");
         }
 
-        Payment payment = paymentRepository.findByOrderId(id).orElseGet(Payment::new);
+        Payment payment = existingPayment.orElseGet(Payment::new);
         payment.setOrder(order);
         payment.setAmount(order.getTotalAmount());
         payment.setCurrency("INR");

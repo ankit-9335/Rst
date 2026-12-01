@@ -87,6 +87,8 @@ public class DeliveryServiceImpl implements DeliveryService {
     @Transactional
     public DeliveryAssignmentResponse claimOrder(Long orderId) {
         DeliveryPartner partner = getCurrentDeliveryPartner();
+        partner = deliveryPartnerRepository.findByIdForUpdate(partner.getId())
+                .orElseThrow(() -> new ResourceNotFoundException("Delivery partner profile not found"));
 
         if (!partner.isActive()) {
             throw new BadRequestException("Your account is currently inactive. Contact support.");
@@ -302,14 +304,24 @@ public class DeliveryServiceImpl implements DeliveryService {
     @Override
     @Transactional
     public DeliveryAssignmentResponse assignOrderToPartner(Long orderId, Long partnerId) {
+        DeliveryPartner partner = deliveryPartnerRepository.findByIdForUpdate(partnerId)
+                .orElseThrow(() -> new ResourceNotFoundException("Delivery partner not found with id: " + partnerId));
+
+        if (!partner.isActive() || !partner.isAvailable()) {
+            throw new BadRequestException("Delivery partner is not active or available");
+        }
+        if (deliveryAssignmentRepository.findFirstByDeliveryPartnerIdAndStatusIn(partner.getId(), ACTIVE_STATUSES).isPresent()) {
+            throw new BadRequestException("Delivery partner already has an active delivery in progress");
+        }
+
         Order order = orderRepository.findByIdForUpdate(orderId)
                 .orElseThrow(() -> new ResourceNotFoundException("Order not found with id: " + orderId));
 
-        DeliveryPartner partner = deliveryPartnerRepository.findById(partnerId)
-                .orElseThrow(() -> new ResourceNotFoundException("Delivery partner not found with id: " + partnerId));
-
-        if (!partner.isActive()) {
-            throw new BadRequestException("Delivery partner is not active");
+        if (order.getOrderType() != OrderType.DELIVERY) {
+            throw new BadRequestException("Only DELIVERY orders can be assigned to a delivery partner");
+        }
+        if (order.getStatus() != OrderStatus.READY_FOR_PICKUP) {
+            throw new BadRequestException("Order must be READY_FOR_PICKUP before assignment. Current status: " + order.getStatus());
         }
 
         // Cancel existing non-delivered assignment if any

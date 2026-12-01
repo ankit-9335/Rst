@@ -87,7 +87,7 @@ public class AddressServiceImpl implements AddressService {
     @Transactional
     public AddressResponse setDefaultAddress(Long id) {
         Long userId = getCurrentUserId();
-        Address address = addressRepository.findByIdAndUserId(id, userId)
+        Address address = addressRepository.findByIdAndUserIdAndDeletedAtIsNull(id, userId)
                 .orElseThrow(() -> new ResourceNotFoundException("Address not found"));
 
         if (!address.isDefault()) {
@@ -102,7 +102,7 @@ public class AddressServiceImpl implements AddressService {
     @Transactional
     public void deleteAddress(Long id) {
         Long userId = getCurrentUserId();
-        Address address = addressRepository.findByIdAndUserId(id, userId)
+        Address address = addressRepository.findByIdAndUserIdAndDeletedAtIsNull(id, userId)
                 .orElseThrow(() -> new ResourceNotFoundException("Address not found"));
 
         address.setDeletedAt(LocalDateTime.now());

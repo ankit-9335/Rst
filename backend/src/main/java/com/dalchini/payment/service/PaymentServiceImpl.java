@@ -80,6 +80,9 @@ public class PaymentServiceImpl implements PaymentService {
             if (existingPayment.getStatus() == PaymentStatus.REFUNDED) {
                 throw new BadRequestException("Order payment has already been refunded");
             }
+            if (existingPayment.getStatus() == PaymentStatus.CREATED && existingPayment.getRazorpayOrderId() != null) {
+                return mapToPaymentResponse(existingPayment);
+            }
         }
 
         Map<String, Object> gatewayOrder = paymentGateway.createOrder(
@@ -232,8 +235,14 @@ public class PaymentServiceImpl implements PaymentService {
         }
 
         Optional<Refund> existingRefund = refundRepository.findByOrderId(orderId);
-        if (existingRefund.isPresent() && existingRefund.get().getStatus() == RefundStatus.PROCESSED) {
-            throw new BadRequestException("Order has already been refunded");
+        if (existingRefund.isPresent()) {
+            RefundStatus existingStatus = existingRefund.get().getStatus();
+            if (existingStatus == RefundStatus.PROCESSED) {
+                throw new BadRequestException("Order has already been refunded");
+            }
+            if (existingStatus == RefundStatus.INITIATED) {
+                throw new BadRequestException("A refund is already in progress for this order");
+            }
         }
 
         String sanitizedReason = com.dalchini.common.util.SanitizationUtil.sanitizeText(reason);
@@ -365,6 +374,31 @@ public class PaymentServiceImpl implements PaymentService {
                         paymentRepository.save(payment);
                     }
                 }
+            } else if ("refund.processed".equalsIgnoreCase(eventType)) {
+                JsonNode refundEntity = rootNode.path("payload").path("refund").path("entity");
+                String razorpayRefundId = refundEntity.path("id").asText();
+                refundRepository.findByRazorpayRefundId(razorpayRefundId).ifPresent(refund -> {
+                    if (refund.getStatus() != RefundStatus.PROCESSED) {
+                        refund.setStatus(RefundStatus.PROCESSED);
+                        refund.setProcessedAt(LocalDateTime.now());
+                        refundRepository.save(refund);
+
+                        Payment payment = refund.getPayment();
+                        if (payment != null && payment.getStatus() != PaymentStatus.REFUNDED) {
+                            payment.setStatus(PaymentStatus.REFUNDED);
+                            paymentRepository.save(payment);
+                        }
+                    }
+                });
+            } else if ("refund.failed".equalsIgnoreCase(eventType)) {
+                JsonNode refundEntity = rootNode.path("payload").path("refund").path("entity");
+                String razorpayRefundId = refundEntity.path("id").asText();
+                refundRepository.findByRazorpayRefundId(razorpayRefundId).ifPresent(refund -> {
+                    if (refund.getStatus() == RefundStatus.INITIATED) {
+                        refund.setStatus(RefundStatus.FAILED);
+                        refundRepository.save(refund);
+                    }
+                });
             }
 
             ProcessedWebhookEvent event = ProcessedWebhookEvent.builder()

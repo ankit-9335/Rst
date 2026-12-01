@@ -86,9 +86,8 @@ public class RestaurantServiceImpl implements RestaurantService {
                 return;
             }
             r.setOpen(true);
-            r.setAcceptingOrders(true);
             restaurantRepository.save(r);
-            log.info("Store auto-opened at 09:00 IST");
+            log.info("Store auto-opened at 09:00 IST (preserving owner acceptingOrders={})", r.isAcceptingOrders());
         });
     }
 
