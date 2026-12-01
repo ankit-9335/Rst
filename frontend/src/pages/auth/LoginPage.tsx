@@ -8,7 +8,7 @@ import { Input, Button } from '../../components/ui';
 import { Role } from '../../types';
 
 const loginSchema = z.object({
-  email: z.string().email(),
+  email: z.string().trim().email(),
   password: z.string().min(6),
 });
 
