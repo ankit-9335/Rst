@@ -29,9 +29,10 @@ public class Address extends BaseEntity {
     @Column(nullable = false)
     private String phone;
 
-    @Column(nullable = false)
+    @Column(name = "address_line_1", nullable = false)
     private String addressLine1;
 
+    @Column(name = "address_line_2")
     private String addressLine2;
 
     private String area;
