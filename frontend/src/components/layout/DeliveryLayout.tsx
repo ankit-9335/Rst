@@ -18,7 +18,7 @@ export const DeliveryLayout: React.FC = () => {
     <div className="min-h-screen flex flex-col bg-background pb-16 text-text-primary">
       <header className="bg-secondary text-white border-b border-primary/20 px-4 py-3 flex justify-between items-center">
         <div className="flex items-center gap-2.5">
-          <img src="/dalchini-logo.png" alt="Dalchini" className="h-9 w-9 rounded-full object-cover border border-primary/40" />
+          <img src="/dalchini-logo.jpg" alt="Dalchini" className="h-9 w-9 rounded-full object-cover border border-primary/40" />
           <div className="leading-tight">
             <span className="block font-display font-bold tracking-wider text-primary-light">DALCHINI</span>
             <span className="block font-tagline italic text-xs text-gray-300">Delivery Partner • {user?.firstName}</span>

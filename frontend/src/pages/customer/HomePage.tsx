@@ -73,7 +73,7 @@ export const HomePage: React.FC = () => {
         <div className="flex flex-col md:flex-row items-center gap-8 md:gap-12">
           <div className="shrink-0">
             <img
-              src="/dalchini-logo.png"
+              src="/dalchini-logo.jpg"
               alt="DALCHINI — The Taste of India"
               className="w-36 h-36 md:w-44 md:h-44 rounded-full object-cover border-4 border-primary/70 shadow-2xl"
             />

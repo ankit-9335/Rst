@@ -15,7 +15,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ navItems }) =>
     <div className="min-h-screen flex bg-background text-text-primary">
       <aside className="w-64 bg-secondary text-gray-200 hidden md:flex flex-col border-r border-primary/20">
         <div className="p-5 border-b border-white/10 flex items-center gap-3">
-          <img src="/dalchini-logo.png" alt="Dalchini" className="h-10 w-10 rounded-full object-cover border border-primary/50" />
+          <img src="/dalchini-logo.jpg" alt="Dalchini" className="h-10 w-10 rounded-full object-cover border border-primary/50" />
           <div className="leading-tight">
             <h2 className="font-display text-lg font-bold tracking-wider text-primary-light">DALCHINI</h2>
             <p className="font-tagline italic text-xs text-gray-300">The Taste of India</p>
@@ -53,7 +53,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ navItems }) =>
       <div className="flex-1 flex flex-col">
         <header className="bg-surface border-b border-border px-6 py-3.5 flex justify-between items-center">
           <div className="md:hidden flex items-center gap-2">
-            <img src="/dalchini-logo.png" alt="Dalchini" className="h-8 w-8 rounded-full object-cover" />
+            <img src="/dalchini-logo.jpg" alt="Dalchini" className="h-8 w-8 rounded-full object-cover" />
             <span className="font-display font-bold text-secondary">DALCHINI</span>
           </div>
           <div className="ml-auto flex items-center gap-4 text-sm">

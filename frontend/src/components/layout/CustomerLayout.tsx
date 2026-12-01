@@ -24,7 +24,7 @@ export const CustomerLayout: React.FC = () => {
         <div className="container mx-auto px-4 flex items-center justify-between">
           <Link to="/" className="flex items-center gap-3 group">
             <img
-              src="/dalchini-logo.png"
+              src="/dalchini-logo.jpg"
               alt="Dalchini Logo"
               className="h-11 w-11 rounded-full object-cover border border-primary/40 shadow-sm"
             />
@@ -75,7 +75,7 @@ export const CustomerLayout: React.FC = () => {
       <footer className="bg-secondary text-gray-300 py-8 border-t border-primary/20">
         <div className="container mx-auto px-4 flex flex-col md:flex-row items-center justify-between gap-4 text-sm">
           <div className="flex items-center gap-3">
-            <img src="/dalchini-logo.png" alt="Dalchini" className="h-9 w-9 rounded-full object-cover border border-primary/40" />
+            <img src="/dalchini-logo.jpg" alt="Dalchini" className="h-9 w-9 rounded-full object-cover border border-primary/40" />
             <div>
               <span className="font-display font-bold tracking-wider text-primary-light">DALCHINI</span>
               <span className="ml-2 font-tagline italic text-gray-300">The Taste of India</span>
