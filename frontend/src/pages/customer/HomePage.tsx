@@ -69,34 +69,48 @@ export const HomePage: React.FC = () => {
   return (
     <div className="space-y-12">
       {/* Hero Banner */}
-      <section className="rounded-2xl bg-gradient-to-br from-secondary via-gray-900 to-primary-dark text-white p-8 md:p-14 shadow-lg">
-        <div className="max-w-3xl space-y-5">
-          <Badge variant="warning">Authentic Indian Cuisine</Badge>
-          <h1 className="text-4xl md:text-5xl font-extrabold tracking-tight">
-            {restaurant?.name || 'Dalchini — Authentic Indian Cuisine'}
-          </h1>
-          <p className="text-gray-200 text-lg">
-            {restaurant?.description ||
-              'Experience the richness of traditional Indian spices and royal heritage delicacies, delivered hot to your doorstep.'}
-          </p>
-          <div className="flex flex-wrap items-center gap-6 text-sm text-gray-300 pt-1">
-            {restaurant?.city && (
-              <span className="flex items-center gap-1.5">
-                <MapPin className="w-4 h-4 text-primary" />
-                {restaurant.addressLine}, {restaurant.city}
-              </span>
-            )}
-            <span className="flex items-center gap-1.5">
-              <Clock className="w-4 h-4 text-primary" />
-              Avg prep: {restaurant?.averagePreparationTimeMinutes || 30} mins
-            </span>
+      <section className="rounded-2xl bg-gradient-to-br from-secondary via-[#2A1F1A] to-accent text-white p-8 md:p-14 shadow-xl border border-primary/25">
+        <div className="flex flex-col md:flex-row items-center gap-8 md:gap-12">
+          <div className="shrink-0">
+            <img
+              src="/dalchini-logo.png"
+              alt="DALCHINI — The Taste of India"
+              className="w-36 h-36 md:w-44 md:h-44 rounded-full object-cover border-4 border-primary/70 shadow-2xl"
+            />
           </div>
-          <div className="pt-2 flex flex-wrap gap-4">
-            <Link to="/menu">
-              <Button size="lg" className="gap-2">
-                Explore Full Menu <ArrowRight className="w-4 h-4" />
-              </Button>
-            </Link>
+          <div className="max-w-2xl space-y-4 text-center md:text-left">
+            <Badge variant="warning">Royal Heritage Kitchen</Badge>
+            <div>
+              <h1 className="font-display text-4xl md:text-6xl font-extrabold tracking-wider text-primary-light">
+                DALCHINI
+              </h1>
+              <p className="font-tagline italic text-2xl md:text-3xl font-semibold text-gray-200 mt-1">
+                The Taste of India
+              </p>
+            </div>
+            <p className="text-gray-200/90 text-base md:text-lg leading-relaxed">
+              {restaurant?.description ||
+                'Experience the richness of traditional Indian spices and royal heritage delicacies, crafted fresh and delivered warm to your doorstep.'}
+            </p>
+            <div className="flex flex-wrap items-center justify-center md:justify-start gap-6 text-sm text-gray-300 pt-1">
+              {restaurant?.city && (
+                <span className="flex items-center gap-1.5">
+                  <MapPin className="w-4 h-4 text-primary-light" />
+                  {restaurant.addressLine}, {restaurant.city}
+                </span>
+              )}
+              <span className="flex items-center gap-1.5">
+                <Clock className="w-4 h-4 text-primary-light" />
+                Avg prep: {restaurant?.averagePreparationTimeMinutes || 30} mins
+              </span>
+            </div>
+            <div className="pt-2 flex flex-wrap justify-center md:justify-start gap-4">
+              <Link to="/menu">
+                <Button size="lg" className="gap-2 bg-primary hover:bg-primary-dark text-secondary font-bold">
+                  Explore Full Menu <ArrowRight className="w-4 h-4" />
+                </Button>
+              </Link>
+            </div>
           </div>
         </div>
       </section>

@@ -1,29 +1,68 @@
 import React from 'react';
-import { Link, Outlet } from 'react-router-dom';
+import { Link, Outlet, useLocation } from 'react-router-dom';
+import { LogOut, Store } from 'lucide-react';
+import { useAuth } from '../../hooks/useAuth';
 
 interface DashboardLayoutProps {
   navItems: { label: string; href: string }[];
 }
 
 export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ navItems }) => {
+  const { user, logout } = useAuth();
+  const location = useLocation();
+
   return (
-    <div className="min-h-screen flex bg-background">
-      <aside className="w-64 bg-surface border-r hidden md:block">
-        <div className="p-4 border-b">
-          <h2 className="text-xl font-bold text-primary">Dashboard</h2>
+    <div className="min-h-screen flex bg-background text-text-primary">
+      <aside className="w-64 bg-secondary text-gray-200 hidden md:flex flex-col border-r border-primary/20">
+        <div className="p-5 border-b border-white/10 flex items-center gap-3">
+          <img src="/dalchini-logo.png" alt="Dalchini" className="h-10 w-10 rounded-full object-cover border border-primary/50" />
+          <div className="leading-tight">
+            <h2 className="font-display text-lg font-bold tracking-wider text-primary-light">DALCHINI</h2>
+            <p className="font-tagline italic text-xs text-gray-300">The Taste of India</p>
+          </div>
         </div>
-        <nav className="p-4 space-y-2">
-          {navItems.map(item => (
-            <Link key={item.href} to={item.href} className="block px-4 py-2 rounded-md hover:bg-gray-100 text-text-primary">
-              {item.label}
-            </Link>
-          ))}
+        <nav className="p-4 space-y-1.5 flex-1">
+          {navItems.map((item) => {
+            const active = location.pathname === item.href;
+            return (
+              <Link
+                key={item.href}
+                to={item.href}
+                className={`block px-4 py-2.5 rounded-lg text-sm font-medium transition-colors ${
+                  active
+                    ? 'bg-primary text-secondary font-semibold shadow-sm'
+                    : 'text-gray-300 hover:bg-white/10 hover:text-white'
+                }`}
+              >
+                {item.label}
+              </Link>
+            );
+          })}
         </nav>
+        <div className="p-4 border-t border-white/10 space-y-2 text-xs">
+          <Link to="/" className="flex items-center gap-2 text-gray-300 hover:text-primary-light py-1">
+            <Store className="w-4 h-4" />
+            <span>Back to Storefront</span>
+          </Link>
+          <button onClick={logout} className="flex items-center gap-2 text-red-300 hover:text-red-200 py-1 w-full text-left">
+            <LogOut className="w-4 h-4" />
+            <span>Logout</span>
+          </button>
+        </div>
       </aside>
       <div className="flex-1 flex flex-col">
-        <header className="bg-surface border-b p-4 flex justify-between items-center">
-          <div className="md:hidden font-bold">Dashboard</div>
-          <div className="ml-auto">Profile</div>
+        <header className="bg-surface border-b border-border px-6 py-3.5 flex justify-between items-center">
+          <div className="md:hidden flex items-center gap-2">
+            <img src="/dalchini-logo.png" alt="Dalchini" className="h-8 w-8 rounded-full object-cover" />
+            <span className="font-display font-bold text-secondary">DALCHINI</span>
+          </div>
+          <div className="ml-auto flex items-center gap-4 text-sm">
+            <span className="px-2.5 py-1 rounded-full bg-surface-warm border border-border text-xs font-semibold text-accent">
+              {user?.role}
+            </span>
+            <span className="text-text-secondary hidden sm:inline">{user?.email}</span>
+            <button onClick={logout} className="md:hidden text-danger text-xs font-semibold">Logout</button>
+          </div>
         </header>
         <main className="flex-1 p-6 overflow-auto">
           <Outlet />
