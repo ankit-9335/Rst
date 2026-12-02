@@ -132,7 +132,7 @@ export const CheckoutPage: React.FC = () => {
       const initRes = await api.post('/payments/initiate', { orderId: order.id });
       const payment = initRes.data.data;
 
-      if (import.meta.env.DEV && payment?.razorpayOrderId?.startsWith('order_mock_')) {
+      if ((import.meta.env.DEV || import.meta.env.VITE_ALLOW_MOCK_PAYMENTS === 'true') && payment?.razorpayOrderId?.startsWith('order_mock_')) {
         await api.post('/payments/verify', {
           orderId: order.id,
           razorpayOrderId: payment.razorpayOrderId,
