@@ -28,6 +28,44 @@ jobs:
       - name: Run Maven test suite
         run: mvn clean test -B
 
+  mysql-migration:
+    name: MySQL 8 Flyway & JPA Validation
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: ci_root_password
+          MYSQL_DATABASE: dalchini_ci
+          MYSQL_USER: dalchini_ci_user
+          MYSQL_PASSWORD: ci_user_password
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h localhost -uci_user_password"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=5
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Validate Flyway V1-V6 & Hibernate schema on MySQL 8
+        env:
+          SPRING_PROFILES_ACTIVE: dev
+          SPRING_DATASOURCE_URL: jdbc:mysql://127.0.0.1:3306/dalchini_ci?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
+          SPRING_DATASOURCE_USERNAME: dalchini_ci_user
+          SPRING_DATASOURCE_PASSWORD: ci_user_password
+        run: mvn test -Dtest=DalchiniApplicationTests -B
+
   frontend:
     name: Frontend Lint, Test & Build
     runs-on: ubuntu-latest

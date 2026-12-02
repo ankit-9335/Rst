@@ -8,6 +8,9 @@ import com.dalchini.common.exception.BadRequestException;
 import com.dalchini.common.exception.ForbiddenException;
 import com.dalchini.common.exception.ResourceNotFoundException;
 import com.dalchini.notification.service.NotificationService;
+import com.dalchini.payment.gateway.PaymentGateway;
+import com.dalchini.payment.repository.PaymentRepository;
+import com.dalchini.payment.repository.RefundRepository;
 import com.dalchini.order.dto.OrderRequest;
 import com.dalchini.order.dto.OrderResponse;
 import com.dalchini.order.dto.OrderStatusUpdateRequest;
@@ -63,6 +66,15 @@ class OrderServiceTest {
 
     @Mock
     private CouponUsageRepository couponUsageRepository;
+
+    @Mock
+    private PaymentRepository paymentRepository;
+
+    @Mock
+    private RefundRepository refundRepository;
+
+    @Mock
+    private PaymentGateway paymentGateway;
 
     @Mock
     private NotificationService notificationService;

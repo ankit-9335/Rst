@@ -40,8 +40,9 @@ class CloudinaryStorageServiceTest {
     @Test
     @DisplayName("uploadImage uploads valid image and returns secure_url")
     void testUploadImageSuccess() throws Exception {
+        byte[] pngHeader = new byte[]{(byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A};
         MockMultipartFile file = new MockMultipartFile(
-                "file", "biryani.png", "image/png", new byte[]{1, 2, 3, 4});
+                "file", "biryani.png", "image/png", pngHeader);
 
         when(cloudinary.uploader()).thenReturn(uploader);
         when(uploader.upload(any(byte[].class), anyMap()))
@@ -62,6 +63,17 @@ class CloudinaryStorageServiceTest {
         assertThatThrownBy(() -> storageService.uploadImage(file, "foods"))
                 .isInstanceOf(BadRequestException.class)
                 .hasMessageContaining("Unsupported image type");
+    }
+
+    @Test
+    @DisplayName("uploadImage rejects spoofed MIME types with invalid magic bytes")
+    void testUploadImageSpoofedMimeRejected() {
+        MockMultipartFile file = new MockMultipartFile(
+                "file", "fake.png", "image/png", "<script>alert(1)</script>".getBytes());
+
+        assertThatThrownBy(() -> storageService.uploadImage(file, "foods"))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessageContaining("Invalid image file signature");
     }
 
     @Test

@@ -18,6 +18,13 @@ import com.dalchini.coupon.repository.CouponUsageRepository;
 import com.dalchini.order.dto.*;
 import com.dalchini.order.entity.*;
 import com.dalchini.order.repository.OrderRepository;
+import com.dalchini.payment.entity.Payment;
+import com.dalchini.payment.entity.PaymentStatus;
+import com.dalchini.payment.entity.Refund;
+import com.dalchini.payment.entity.RefundStatus;
+import com.dalchini.payment.gateway.PaymentGateway;
+import com.dalchini.payment.repository.PaymentRepository;
+import com.dalchini.payment.repository.RefundRepository;
 import com.dalchini.restaurant.entity.Restaurant;
 import com.dalchini.restaurant.repository.RestaurantRepository;
 import com.dalchini.security.SecurityUser;
@@ -44,6 +51,9 @@ public class OrderServiceImpl implements OrderService {
     private final UserRepository userRepository;
     private final CouponRepository couponRepository;
     private final CouponUsageRepository couponUsageRepository;
+    private final PaymentRepository paymentRepository;
+    private final RefundRepository refundRepository;
+    private final PaymentGateway paymentGateway;
     private final com.dalchini.notification.service.NotificationService notificationService;
 
     // Valid state transitions: from -> set of allowed next states
@@ -313,14 +323,13 @@ public class OrderServiceImpl implements OrderService {
                 .orElseThrow(() -> new ResourceNotFoundException("Restaurant not found"));
 
         List<Order> orders;
+        org.springframework.data.domain.Pageable boundedPage = org.springframework.data.domain.PageRequest.of(0, 200);
         if (status != null) {
             orders = orderRepository.findByRestaurantIdAndStatusOrderByCreatedAtDesc(
-                    restaurant.getId(), status,
-                    org.springframework.data.domain.Pageable.unpaged()).getContent();
+                    restaurant.getId(), status, boundedPage).getContent();
         } else {
             orders = orderRepository.findByRestaurantIdOrderByCreatedAtDesc(
-                    restaurant.getId(),
-                    org.springframework.data.domain.Pageable.unpaged()).getContent();
+                    restaurant.getId(), boundedPage).getContent();
         }
 
         return orders.stream().map(this::mapToResponse).collect(Collectors.toList());
@@ -416,6 +425,42 @@ public class OrderServiceImpl implements OrderService {
         }
 
         String sanitizedReason = com.dalchini.common.util.SanitizationUtil.sanitizeText(reason);
+
+        // If online payment was already captured, initiate refund atomically with cancellation (F13)
+        paymentRepository.findByOrderId(orderId).ifPresent(payment -> {
+            if (payment.getStatus() == PaymentStatus.CAPTURED && payment.getRazorpayPaymentId() != null) {
+                Optional<Refund> existingRefund = refundRepository.findByOrderId(orderId);
+                if (existingRefund.isEmpty()) {
+                    Map<String, Object> gatewayRefund = paymentGateway.initiateRefund(
+                            payment.getRazorpayPaymentId(),
+                            payment.getAmount(),
+                            sanitizedReason != null ? sanitizedReason : "Order cancelled"
+                    );
+                    Object statusObj = gatewayRefund.get("status");
+                    String refundStatusStr = statusObj != null ? statusObj.toString() : "pending";
+                    if ("failed".equalsIgnoreCase(refundStatusStr)) {
+                        throw new com.dalchini.common.exception.PaymentException("Cannot cancel paid order: refund rejected by gateway");
+                    }
+                    boolean isProcessed = "processed".equalsIgnoreCase(refundStatusStr);
+                    Refund refund = Refund.builder()
+                            .order(order)
+                            .payment(payment)
+                            .razorpayRefundId((String) gatewayRefund.get("id"))
+                            .amount(payment.getAmount())
+                            .status(isProcessed ? RefundStatus.PROCESSED : RefundStatus.INITIATED)
+                            .reason(sanitizedReason)
+                            .initiatedAt(LocalDateTime.now())
+                            .processedAt(isProcessed ? LocalDateTime.now() : null)
+                            .build();
+                    refundRepository.save(refund);
+                    if (isProcessed) {
+                        payment.setStatus(PaymentStatus.REFUNDED);
+                        paymentRepository.save(payment);
+                    }
+                }
+            }
+        });
+
         OrderStatus previousStatus = order.getStatus();
         order.setStatus(OrderStatus.CANCELLED);
         order.setCancelledAt(LocalDateTime.now());
