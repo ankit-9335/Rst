@@ -42,14 +42,18 @@ export const CartPage: React.FC = () => {
             Clear Cart
           </button>
         </div>
-        {cart.items.map((item) => (
+        {cart.items.map((item) => {
+          const unitPrice = Number(
+            (item.food.basePrice * (1 - (item.food.discountPercent || 0) / 100)).toFixed(2)
+          );
+          return (
           <div
             key={item.id}
             className="bg-surface border border-border rounded-xl p-4 flex items-center justify-between gap-4"
           >
             <div>
               <h3 className="font-semibold text-text-primary">{item.food.name}</h3>
-              <p className="text-sm text-text-secondary">₹{item.food.basePrice.toFixed(2)} each</p>
+              <p className="text-sm text-text-secondary">₹{unitPrice.toFixed(2)} each</p>
             </div>
             <div className="flex items-center gap-3">
               <div className="flex items-center border border-border rounded-lg">
@@ -70,14 +74,15 @@ export const CartPage: React.FC = () => {
                 </button>
               </div>
               <span className="w-20 text-right font-semibold">
-                ₹{(item.food.basePrice * item.quantity).toFixed(2)}
+                ₹{(unitPrice * item.quantity).toFixed(2)}
               </span>
               <button onClick={() => removeItem(item.id)} className="text-danger p-1 hover:bg-red-50 rounded">
                 <Trash2 className="w-4 h-4" />
               </button>
             </div>
           </div>
-        ))}
+          );
+        })}
       </div>
 
       <div className="bg-surface border border-border rounded-xl p-6 h-fit space-y-4">

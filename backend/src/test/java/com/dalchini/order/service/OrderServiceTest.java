@@ -121,7 +121,7 @@ class OrderServiceTest {
         order.setStatusHistory(new ArrayList<>());
         order.setTotalAmount(new BigDecimal("350.00"));
 
-        when(orderRepository.findById(100L)).thenReturn(Optional.of(order));
+        when(orderRepository.findByIdForUpdate(100L)).thenReturn(Optional.of(order));
         when(userRepository.findById(1L)).thenReturn(Optional.of(testUser));
         when(orderRepository.save(any(Order.class))).thenAnswer(inv -> inv.getArgument(0));
 
@@ -145,7 +145,7 @@ class OrderServiceTest {
         order.setId(200L);
         order.setStatus(OrderStatus.PENDING);
 
-        when(orderRepository.findById(200L)).thenReturn(Optional.of(order));
+        when(orderRepository.findByIdForUpdate(200L)).thenReturn(Optional.of(order));
 
         // PENDING cannot jump directly to DELIVERED
         OrderStatusUpdateRequest updateRequest = new OrderStatusUpdateRequest();
@@ -174,7 +174,7 @@ class OrderServiceTest {
         order.setStatusHistory(new ArrayList<>());
         order.setTotalAmount(new BigDecimal("200.00"));
 
-        when(orderRepository.findById(300L)).thenReturn(Optional.of(order));
+        when(orderRepository.findByIdForUpdate(300L)).thenReturn(Optional.of(order));
         when(userRepository.findById(1L)).thenReturn(Optional.of(testUser));
         when(orderRepository.save(any(Order.class))).thenAnswer(inv -> inv.getArgument(0));
 
@@ -199,7 +199,7 @@ class OrderServiceTest {
         order.setStatus(OrderStatus.PENDING);
         order.setUser(otherUser);
 
-        when(orderRepository.findById(400L)).thenReturn(Optional.of(order));
+        when(orderRepository.findByIdForUpdate(400L)).thenReturn(Optional.of(order));
 
         assertThatThrownBy(() -> orderService.cancelOrder(400L, "Malicious cancel"))
                 .isInstanceOf(ForbiddenException.class)

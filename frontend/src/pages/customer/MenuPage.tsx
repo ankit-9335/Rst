@@ -70,18 +70,22 @@ export const MenuPage: React.FC = () => {
   };
 
   const handleAddToCart = (food: FoodItem) => {
+    const isAvail = Boolean(food.available ?? food.isAvailable);
+    if (!isAvail) {
+      toast.error(`${food.name} is currently unavailable`);
+      return;
+    }
     const discount = food.discountPercent || 0;
-    const finalPrice = Number((food.basePrice * (1 - discount / 100)).toFixed(2));
     addItem(
       {
         id: food.id,
         name: food.name,
         description: food.description || '',
-        basePrice: finalPrice,
+        basePrice: Number(food.basePrice),
         discountPercent: discount,
         isVegetarian: Boolean(food.vegetarian ?? food.isVegetarian),
-        isAvailable: Boolean(food.available ?? food.isAvailable ?? true),
-        preparationTimeMinutes: food.preparationTimeMinutes || 20,
+        isAvailable: isAvail,
+        preparationTimeMinutes: food.preparationTimeMinutes || 0,
         category: { id: food.categoryId || 0, name: food.categoryName || 'Menu', sortOrder: 0 },
       },
       1

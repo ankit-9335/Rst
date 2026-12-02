@@ -69,7 +69,6 @@ public class SecurityConfig {
             .authorizeHttpRequests(auth -> auth
                 // Public auth endpoints
                 .requestMatchers("/api/auth/login", "/api/auth/register", "/api/auth/refresh").permitAll()
-                .requestMatchers("/api/auth/forgot-password", "/api/auth/reset-password").permitAll()
                 
                 // Public GET endpoints (Menu, Restaurant info, etc)
                 .requestMatchers(HttpMethod.GET, "/api/menu/**").permitAll()
