@@ -39,6 +39,9 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class CartServiceImpl implements CartService {
 
+    private static final int MAX_ITEM_QUANTITY = 20;
+    private static final int MAX_TOTAL_CART_ITEMS = 50;
+
     private final CartRepository cartRepository;
     private final CartItemRepository cartItemRepository;
     private final UserRepository userRepository;
@@ -67,6 +70,10 @@ public class CartServiceImpl implements CartService {
                 
         if (!food.isActive() || !food.isAvailable()) {
             throw new BadRequestException("This food item is currently unavailable");
+        }
+        if (cart.getRestaurant() != null && food.getRestaurant() != null
+                && !cart.getRestaurant().getId().equals(food.getRestaurant().getId())) {
+            throw new BadRequestException("Cannot mix items from different restaurants in the same cart");
         }
 
         FoodVariant variant = null;
@@ -107,10 +114,22 @@ public class CartServiceImpl implements CartService {
                          matchInstructions(item.getSpecialInstructions(), sanitizedInstructions))
                 .findFirst();
 
+        int currentTotalQty = cart.getItems().stream().mapToInt(CartItem::getQuantity).sum();
+        if (currentTotalQty + request.getQuantity() > MAX_TOTAL_CART_ITEMS) {
+            throw new BadRequestException("Cart cannot exceed " + MAX_TOTAL_CART_ITEMS + " total items");
+        }
+
         if (existingItemOpt.isPresent()) {
             CartItem existingItem = existingItemOpt.get();
-            existingItem.setQuantity(existingItem.getQuantity() + request.getQuantity());
+            int newQty = existingItem.getQuantity() + request.getQuantity();
+            if (newQty > MAX_ITEM_QUANTITY) {
+                throw new BadRequestException("Maximum quantity per item is " + MAX_ITEM_QUANTITY);
+            }
+            existingItem.setQuantity(newQty);
         } else {
+            if (request.getQuantity() > MAX_ITEM_QUANTITY) {
+                throw new BadRequestException("Maximum quantity per item is " + MAX_ITEM_QUANTITY);
+            }
             CartItem newItem = new CartItem();
             newItem.setCart(cart);
             newItem.setFood(food);
@@ -156,6 +175,16 @@ public class CartServiceImpl implements CartService {
                 cart.setRestaurant(null);
             }
         } else {
+            if (quantity > MAX_ITEM_QUANTITY) {
+                throw new BadRequestException("Maximum quantity per item is " + MAX_ITEM_QUANTITY);
+            }
+            int otherTotalQty = cart.getItems().stream()
+                    .filter(i -> !i.getId().equals(itemId))
+                    .mapToInt(CartItem::getQuantity)
+                    .sum();
+            if (otherTotalQty + quantity > MAX_TOTAL_CART_ITEMS) {
+                throw new BadRequestException("Cart cannot exceed " + MAX_TOTAL_CART_ITEMS + " total items");
+            }
             item.setQuantity(quantity);
         }
 
@@ -216,30 +245,22 @@ public class CartServiceImpl implements CartService {
         BigDecimal subtotal = BigDecimal.ZERO;
         
         for (CartItem item : cart.getItems()) {
-            BigDecimal unitPrice = item.getFood().getBasePrice();
-            
-            // Apply discount if any (simple implementation, discount on base price only)
-            if (item.getFood().getDiscountPercent() != null && item.getFood().getDiscountPercent().compareTo(BigDecimal.ZERO) > 0) {
-                unitPrice = MoneyUtil.applyDiscount(unitPrice, item.getFood().getDiscountPercent());
-            }
-            
+            BigDecimal variantPrice = BigDecimal.ZERO;
             FoodVariantResponse variantResp = null;
             if (item.getFoodVariant() != null) {
-                // In my DB FoodVariant has `price` instead of `priceDifference`
-                unitPrice = unitPrice.add(item.getFoodVariant().getPrice());
-                
+                variantPrice = item.getFoodVariant().getPrice();
                 variantResp = FoodVariantResponse.builder()
                         .id(item.getFoodVariant().getId())
                         .name(item.getFoodVariant().getName())
-                        .priceDifference(item.getFoodVariant().getPrice()) // actually this is just price
+                        .priceDifference(variantPrice)
                         .isAvailable(item.getFoodVariant().isAvailable())
                         .build();
             }
-            
+
+            BigDecimal addonsTotal = BigDecimal.ZERO;
             List<FoodAddonResponse> addonsResp = new ArrayList<>();
             for (CartItemAddon addon : item.getAddons()) {
-                unitPrice = unitPrice.add(addon.getFoodAddon().getPrice());
-                
+                addonsTotal = addonsTotal.add(addon.getFoodAddon().getPrice());
                 addonsResp.add(FoodAddonResponse.builder()
                         .id(addon.getFoodAddon().getId())
                         .name(addon.getFoodAddon().getName())
@@ -247,6 +268,13 @@ public class CartServiceImpl implements CartService {
                         .isAvailable(addon.getFoodAddon().isAvailable())
                         .build());
             }
+
+            BigDecimal unitPrice = MoneyUtil.calculateItemUnitPrice(
+                    item.getFood().getBasePrice(),
+                    variantPrice,
+                    addonsTotal,
+                    item.getFood().getDiscountPercent()
+            );
             
             BigDecimal itemTotal = unitPrice.multiply(new BigDecimal(item.getQuantity()));
             subtotal = subtotal.add(itemTotal);

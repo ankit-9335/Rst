@@ -124,24 +124,22 @@ public class OrderServiceImpl implements OrderService {
                 }
             }
 
-            BigDecimal unitPrice = cartItem.getFood().getBasePrice();
+            BigDecimal variantPrice = cartItem.getFoodVariant() != null
+                    ? cartItem.getFoodVariant().getPrice() : BigDecimal.ZERO;
 
-            // Add variant price
-            if (cartItem.getFoodVariant() != null) {
-                unitPrice = unitPrice.add(cartItem.getFoodVariant().getPrice());
-            }
-
-            // Add addon prices
             BigDecimal addonsTotal = BigDecimal.ZERO;
             for (CartItemAddon cia : cartItem.getAddons()) {
                 addonsTotal = addonsTotal.add(cia.getFoodAddon().getPrice());
             }
-            unitPrice = unitPrice.add(addonsTotal);
 
-            // Apply discount
             BigDecimal discountPct = cartItem.getFood().getDiscountPercent() != null
                     ? cartItem.getFood().getDiscountPercent() : BigDecimal.ZERO;
-            BigDecimal effectivePrice = MoneyUtil.applyDiscount(unitPrice, discountPct);
+            BigDecimal effectivePrice = MoneyUtil.calculateItemUnitPrice(
+                    cartItem.getFood().getBasePrice(),
+                    variantPrice,
+                    addonsTotal,
+                    discountPct
+            );
 
             BigDecimal itemTotal = effectivePrice.multiply(new BigDecimal(cartItem.getQuantity()));
             subtotal = subtotal.add(itemTotal);
@@ -457,15 +455,22 @@ public class OrderServiceImpl implements OrderService {
     }
 
     private String buildAddressSnapshot(Address address) {
-        return String.format(
-                "{\"label\":\"%s\",\"recipientName\":\"%s\",\"phone\":\"%s\",\"addressLine1\":\"%s\","
-                + "\"addressLine2\":\"%s\",\"area\":\"%s\",\"city\":\"%s\",\"state\":\"%s\","
-                + "\"postalCode\":\"%s\",\"landmark\":\"%s\"}",
-                nullSafe(address.getLabel()), nullSafe(address.getRecipientName()),
-                nullSafe(address.getPhone()), nullSafe(address.getAddressLine1()),
-                nullSafe(address.getAddressLine2()), nullSafe(address.getArea()),
-                nullSafe(address.getCity()), nullSafe(address.getState()),
-                nullSafe(address.getPostalCode()), nullSafe(address.getLandmark()));
+        Map<String, String> snapshot = new LinkedHashMap<>();
+        snapshot.put("label", address.getLabel() != null ? address.getLabel() : "");
+        snapshot.put("recipientName", address.getRecipientName() != null ? address.getRecipientName() : "");
+        snapshot.put("phone", address.getPhone() != null ? address.getPhone() : "");
+        snapshot.put("addressLine1", address.getAddressLine1() != null ? address.getAddressLine1() : "");
+        snapshot.put("addressLine2", address.getAddressLine2() != null ? address.getAddressLine2() : "");
+        snapshot.put("area", address.getArea() != null ? address.getArea() : "");
+        snapshot.put("city", address.getCity() != null ? address.getCity() : "");
+        snapshot.put("state", address.getState() != null ? address.getState() : "");
+        snapshot.put("postalCode", address.getPostalCode() != null ? address.getPostalCode() : "");
+        snapshot.put("landmark", address.getLandmark() != null ? address.getLandmark() : "");
+        try {
+            return new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(snapshot);
+        } catch (Exception e) {
+            return "{}";
+        }
     }
 
     private String nullSafe(String val) {

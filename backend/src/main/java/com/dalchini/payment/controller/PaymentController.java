@@ -47,8 +47,9 @@ public class PaymentController {
     @ResponseStatus(HttpStatus.OK)
     public ApiResponse<String> handleWebhook(
             @RequestBody String payload,
-            @RequestHeader(value = "X-Razorpay-Signature", required = false) String signatureHeader) {
-        paymentService.processWebhook(payload, signatureHeader);
+            @RequestHeader(value = "X-Razorpay-Signature", required = false) String signatureHeader,
+            @RequestHeader(value = "X-Razorpay-Event-Id", required = false) String eventIdHeader) {
+        paymentService.processWebhook(payload, signatureHeader, eventIdHeader);
         return ApiResponse.success("Webhook received");
     }
 }

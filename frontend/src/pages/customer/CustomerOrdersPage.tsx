@@ -1,4 +1,5 @@
 import React from 'react';
+import { Link } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
 import api from '../../lib/axios';
@@ -62,7 +63,9 @@ export const CustomerOrdersPage: React.FC = () => {
             <div key={order.id} className="bg-surface border border-border rounded-xl p-5 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <span className="font-bold text-text-primary">{order.orderNumber}</span>
+                  <Link to={`/orders/${order.id}`} className="font-bold text-primary hover:underline">
+                    {order.orderNumber}
+                  </Link>
                   <span className="ml-3 text-xs text-text-secondary">{order.orderType}</span>
                 </div>
                 <div className="flex items-center gap-3">

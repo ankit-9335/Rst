@@ -29,6 +29,8 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.core.env.Environment;
+import org.springframework.core.env.Profiles;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 
@@ -75,6 +77,9 @@ class PaymentServiceTest {
 
     @Mock
     private PaymentFailureAuditService paymentFailureAuditService;
+
+    @Mock
+    private Environment environment;
 
     @InjectMocks
     private PaymentServiceImpl paymentService;
@@ -296,5 +301,27 @@ class PaymentServiceTest {
                 .hasMessageContaining("not captured");
 
         assertThat(testOrder.getStatus()).isEqualTo(OrderStatus.PENDING);
+    }
+
+    @Test
+    @DisplayName("verifyPayment rejects mock payment IDs under prod profile")
+    void testVerifyPaymentRejectsMockInProd() {
+        VerifyPaymentRequest request = new VerifyPaymentRequest(10L, "order_mock_123", "pay_mock_456", "mock_signature");
+
+        Payment payment = new Payment();
+        payment.setId(1L);
+        payment.setOrder(testOrder);
+        payment.setRazorpayOrderId("order_mock_123");
+        payment.setAmount(new BigDecimal("450.00"));
+        payment.setCurrency("INR");
+        payment.setStatus(PaymentStatus.CREATED);
+
+        when(orderRepository.findById(10L)).thenReturn(Optional.of(testOrder));
+        when(paymentRepository.findByOrderId(10L)).thenReturn(Optional.of(payment));
+        when(environment.acceptsProfiles(any(Profiles.class))).thenReturn(true);
+
+        assertThatThrownBy(() -> paymentService.verifyPayment(request))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessageContaining("Mock payments are not permitted");
     }
 }

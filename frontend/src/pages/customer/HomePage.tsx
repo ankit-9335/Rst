@@ -6,7 +6,6 @@ import {
   MapPin,
   UtensilsCrossed,
   ArrowRight,
-  Star,
   Phone,
   Search,
   Sparkles,
@@ -49,7 +48,7 @@ export const HomePage: React.FC = () => {
   const [vegOnly, setVegOnly] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
 
-  const { data: restaurant } = useQuery({
+  const { data: restaurant, isLoading: restaurantLoading } = useQuery({
     queryKey: ['restaurant'],
     queryFn: async () => (await api.get('/restaurant')).data.data,
     refetchInterval: 60000,
@@ -70,7 +69,11 @@ export const HomePage: React.FC = () => {
     queryFn: async () => (await api.get('/coupons')).data.data || [],
   });
 
-  const isStoreOpen = restaurant?.open ?? true;
+  const isStoreOpen = restaurantLoading || !restaurant ? null : Boolean(restaurant.open);
+  const openingHoursText =
+    restaurant?.openingTime && restaurant?.closingTime
+      ? `${String(restaurant.openingTime).slice(0, 5)} – ${String(restaurant.closingTime).slice(0, 5)} IST`
+      : 'Hours loading...';
 
   const filteredFoods = useMemo(() => {
     return foods.filter((food) => {
@@ -91,18 +94,22 @@ export const HomePage: React.FC = () => {
   const getCartEntry = (foodId: number) => cart.items.find((i) => i.food.id === foodId);
 
   const handleQuickAdd = (food: FoodItem) => {
+    const isAvail = Boolean(food.available ?? food.isAvailable);
+    if (!isAvail) {
+      toast.error(`${food.name} is currently unavailable`);
+      return;
+    }
     const discount = food.discountPercent || 0;
-    const finalPrice = Number((food.basePrice * (1 - discount / 100)).toFixed(2));
     addItem(
       {
         id: food.id,
         name: food.name,
         description: food.description || '',
-        basePrice: finalPrice,
+        basePrice: Number(food.basePrice),
         discountPercent: discount,
         isVegetarian: Boolean(food.vegetarian ?? food.isVegetarian),
-        isAvailable: Boolean(food.available ?? food.isAvailable ?? true),
-        preparationTimeMinutes: food.preparationTimeMinutes || 20,
+        isAvailable: isAvail,
+        preparationTimeMinutes: food.preparationTimeMinutes || 0,
         category: { id: food.categoryId || 0, name: food.categoryName || 'Menu', sortOrder: 0 },
       },
       1
@@ -110,9 +117,16 @@ export const HomePage: React.FC = () => {
     toast.success(`Added ${food.name} to cart`);
   };
 
-  const copyCoupon = (code: string) => {
-    navigator.clipboard?.writeText(code);
-    toast.success(`Coupon ${code} copied!`);
+  const copyCoupon = async (code: string) => {
+    try {
+      if (!navigator.clipboard?.writeText) {
+        throw new Error('Clipboard unavailable');
+      }
+      await navigator.clipboard.writeText(code);
+      toast.success(`Coupon ${code} copied!`);
+    } catch {
+      toast(`Use code: ${code} at checkout`, { icon: '🏷️' });
+    }
   };
 
   return (
@@ -126,23 +140,22 @@ export const HomePage: React.FC = () => {
               alt="DALCHINI — The Taste of India"
               className="w-36 h-36 md:w-44 md:h-44 rounded-full object-cover border-4 border-primary/80 shadow-2xl"
             />
-            <span
-              className={`absolute -bottom-2 left-1/2 -translate-x-1/2 px-3 py-0.5 rounded-full text-xs font-bold shadow ${
-                isStoreOpen ? 'bg-emerald-500 text-white' : 'bg-red-600 text-white'
-              }`}
-            >
-              {isStoreOpen ? '● OPEN NOW' : '● CLOSED'}
-            </span>
+            {isStoreOpen !== null && (
+              <span
+                className={`absolute -bottom-2 left-1/2 -translate-x-1/2 px-3 py-0.5 rounded-full text-xs font-bold shadow ${
+                  isStoreOpen ? 'bg-emerald-500 text-white' : 'bg-red-600 text-white'
+                }`}
+              >
+                {isStoreOpen ? '● OPEN NOW' : '● CLOSED'}
+              </span>
+            )}
           </div>
 
           <div className="max-w-2xl space-y-4 text-center lg:text-left">
             <div className="flex flex-wrap items-center justify-center lg:justify-start gap-2.5">
               <Badge variant="warning">Royal Heritage Kitchen</Badge>
-              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-white/10 text-amber-300 text-xs font-semibold">
-                <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" /> 3.9★ Rated (1,800+ Diners)
-              </span>
               <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-white/10 text-gray-200 text-xs">
-                <Clock className="w-3.5 h-3.5 text-primary-light" /> 9:00 AM – 11:00 PM IST
+                <Clock className="w-3.5 h-3.5 text-primary-light" /> {openingHoursText}
               </span>
             </div>
 
@@ -194,14 +207,14 @@ export const HomePage: React.FC = () => {
       </section>
 
       {/* Store Closed Notice */}
-      {!isStoreOpen && (
+      {isStoreOpen === false && (
         <div className="bg-amber-50 border border-amber-300 text-amber-900 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <Clock className="w-5 h-5 text-amber-700 shrink-0" />
             <div>
               <p className="font-bold text-sm">Dalchini is currently closed</p>
               <p className="text-xs text-amber-800">
-                Our kitchen automatically opens daily at 9:00 AM IST and closes at 11:00 PM IST. Feel free to browse the menu!
+                Operating hours: {openingHoursText}. Feel free to browse the menu!
               </p>
             </div>
           </div>

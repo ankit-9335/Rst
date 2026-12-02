@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
@@ -46,21 +46,21 @@ export const CheckoutPage: React.FC = () => {
     queryFn: async () => (await api.get('/restaurant')).data.data,
   });
 
-  const baseDeliveryFee = Number(restaurant?.baseDeliveryFee ?? 40);
+  const baseDeliveryFee = Number(restaurant?.baseDeliveryFee ?? 0);
   const deliveryFee = orderType === 'DELIVERY' ? baseDeliveryFee : 0;
   const discount = appliedCoupon?.discountAmount || 0;
   const totalPayable = Math.max(0, subtotal - discount) + deliveryFee;
 
   const { data: addresses = [], isLoading: addrLoading } = useQuery<AddressItem[]>({
     queryKey: ['addresses'],
-    queryFn: async () => {
-      const list = (await api.get('/addresses')).data.data || [];
-      if (list.length > 0 && !selectedAddressId) {
-        setSelectedAddressId(list[0].id);
-      }
-      return list;
-    },
+    queryFn: async () => (await api.get('/addresses')).data.data || [],
   });
+
+  useEffect(() => {
+    if (addresses.length > 0 && !selectedAddressId) {
+      setSelectedAddressId(addresses[0].id);
+    }
+  }, [addresses, selectedAddressId]);
 
   const createAddressMutation = useMutation({
     mutationFn: async () => (await api.post('/addresses', { ...newAddr, isDefault: true })).data.data,
@@ -72,6 +72,22 @@ export const CheckoutPage: React.FC = () => {
     },
     onError: (err: any) => toast.error(err?.response?.data?.message || 'Failed to save address'),
   });
+
+  const handleSaveAddress = () => {
+    if (!newAddr.recipientName.trim() || !newAddr.addressLine1.trim() || !newAddr.city.trim()) {
+      toast.error('Recipient name, street address, and city are required');
+      return;
+    }
+    if (!/^\+?[0-9\s-]{10,15}$/.test(newAddr.phone.trim())) {
+      toast.error('Please enter a valid 10-digit phone number');
+      return;
+    }
+    if (!/^[0-9]{6}$/.test(newAddr.postalCode.trim())) {
+      toast.error('Please enter a valid 6-digit PIN code');
+      return;
+    }
+    createAddressMutation.mutate();
+  };
 
   const handleApplyCoupon = async () => {
     if (!couponInput.trim()) return;
@@ -102,16 +118,7 @@ export const CheckoutPage: React.FC = () => {
 
     setIsPlacing(true);
     try {
-      // Sync local cart to backend cart cleanly
-      await api.delete('/cart');
-      for (const item of cart.items) {
-        await api.post('/cart/items', {
-          foodId: item.food.id,
-          quantity: item.quantity,
-        });
-      }
-
-      // 1. Place order
+      // 1. Place order directly from authoritative backend cart
       const orderRes = await api.post('/orders', {
         orderType,
         addressId: orderType === 'DELIVERY' ? selectedAddressId : null,
@@ -119,28 +126,28 @@ export const CheckoutPage: React.FC = () => {
         specialInstructions,
       });
       const order = orderRes.data.data;
+      clearCart();
 
-      // 2. Initiate Razorpay payment & open real Razorpay Checkout (F02 / F50)
+      // 2. Initiate Razorpay payment
       const initRes = await api.post('/payments/initiate', { orderId: order.id });
       const payment = initRes.data.data;
 
-      if (payment?.razorpayOrderId?.startsWith('order_mock_')) {
+      if (import.meta.env.DEV && payment?.razorpayOrderId?.startsWith('order_mock_')) {
         await api.post('/payments/verify', {
           orderId: order.id,
           razorpayOrderId: payment.razorpayOrderId,
           razorpayPaymentId: 'pay_mock_' + Date.now(),
           razorpaySignature: 'mock_signature',
         });
-        clearCart();
-        toast.success(`Order ${order.orderNumber} placed & paid (Mock Gateway)!`);
-        navigate('/orders');
+        toast.success(`Order ${order.orderNumber} placed & paid!`);
+        navigate(`/orders/${order.id}`);
         return;
       }
 
       const RazorpayCtor = (window as any).Razorpay;
       if (!RazorpayCtor || !payment?.razorpayKeyId) {
-        toast.error('Payment gateway is not configured or failed to load.');
-        setIsPlacing(false);
+        toast.error('Payment gateway unavailable. You can complete payment from your order page.');
+        navigate(`/orders/${order.id}`);
         return;
       }
 
@@ -159,25 +166,27 @@ export const CheckoutPage: React.FC = () => {
               razorpayPaymentId: rzpResponse.razorpay_payment_id,
               razorpaySignature: rzpResponse.razorpay_signature,
             });
-            clearCart();
             toast.success(`Order ${order.orderNumber} placed & paid!`);
-            navigate('/orders');
+            navigate(`/orders/${order.id}`);
           } catch (verifyErr: any) {
             toast.error(verifyErr?.response?.data?.message || 'Payment verification failed');
+            navigate(`/orders/${order.id}`);
           } finally {
             setIsPlacing(false);
           }
         },
         modal: {
           ondismiss: () => {
-            toast.error('Payment window closed. Your order is saved as pending.');
+            toast.error('Payment window closed. Complete payment from your order details.');
             setIsPlacing(false);
+            navigate(`/orders/${order.id}`);
           },
         },
       });
       rzp.on('payment.failed', (resp: any) => {
         toast.error(resp?.error?.description || 'Payment failed');
         setIsPlacing(false);
+        navigate(`/orders/${order.id}`);
       });
       rzp.open();
     } catch (err: any) {
@@ -196,6 +205,7 @@ export const CheckoutPage: React.FC = () => {
           {(['DELIVERY', 'PICKUP'] as const).map((type) => (
             <button
               key={type}
+              type="button"
               onClick={() => setOrderType(type)}
               className={`px-4 py-2 rounded-lg border text-sm font-semibold ${
                 orderType === type ? 'border-primary bg-primary/10 text-primary' : 'border-border'
@@ -223,17 +233,19 @@ export const CheckoutPage: React.FC = () => {
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               {addresses.map((addr) => (
-                <div
+                <button
                   key={addr.id}
+                  type="button"
+                  aria-pressed={selectedAddressId === addr.id}
                   onClick={() => setSelectedAddressId(addr.id)}
-                  className={`p-4 rounded-lg border cursor-pointer ${
-                    selectedAddressId === addr.id ? 'border-primary bg-primary/5' : 'border-border'
+                  className={`p-4 rounded-lg border text-left transition-colors focus:outline-none focus:ring-2 focus:ring-primary/40 ${
+                    selectedAddressId === addr.id ? 'border-primary bg-primary/5' : 'border-border hover:border-primary/40'
                   }`}
                 >
                   <p className="font-bold text-sm">{addr.label} — {addr.recipientName}</p>
                   <p className="text-xs text-text-secondary">{addr.addressLine1}, {addr.city} {addr.postalCode}</p>
                   <p className="text-xs text-text-secondary">{addr.phone}</p>
-                </div>
+                </button>
               ))}
             </div>
           )}
@@ -246,22 +258,22 @@ export const CheckoutPage: React.FC = () => {
                 onChange={(e) => setNewAddr({ ...newAddr, label: e.target.value })}
               />
               <Input
-                label="Recipient Name"
+                label="Recipient Name *"
                 value={newAddr.recipientName}
                 onChange={(e) => setNewAddr({ ...newAddr, recipientName: e.target.value })}
               />
               <Input
-                label="Phone"
+                label="Phone *"
                 value={newAddr.phone}
                 onChange={(e) => setNewAddr({ ...newAddr, phone: e.target.value })}
               />
               <Input
-                label="Street Address"
+                label="Street Address *"
                 value={newAddr.addressLine1}
                 onChange={(e) => setNewAddr({ ...newAddr, addressLine1: e.target.value })}
               />
               <Input
-                label="City"
+                label="City *"
                 placeholder="e.g. Prayagraj"
                 value={newAddr.city}
                 onChange={(e) => setNewAddr({ ...newAddr, city: e.target.value })}
@@ -273,13 +285,13 @@ export const CheckoutPage: React.FC = () => {
                 onChange={(e) => setNewAddr({ ...newAddr, state: e.target.value })}
               />
               <Input
-                label="Postal Code"
+                label="Postal Code *"
                 placeholder="e.g. 211008"
                 value={newAddr.postalCode}
                 onChange={(e) => setNewAddr({ ...newAddr, postalCode: e.target.value })}
               />
               <div className="md:col-span-2">
-                <Button onClick={() => createAddressMutation.mutate()} isLoading={createAddressMutation.isPending}>
+                <Button onClick={handleSaveAddress} isLoading={createAddressMutation.isPending}>
                   Save Address
                 </Button>
               </div>

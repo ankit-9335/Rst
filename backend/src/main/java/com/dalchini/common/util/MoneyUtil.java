@@ -26,6 +26,21 @@ public class MoneyUtil {
         return price.subtract(discount).setScale(SCALE, ROUNDING);
     }
 
+    /**
+     * Canonical item unit-price calculation shared by Cart, Order, and Quote logic.
+     * Rule: (basePrice + variantPrice + addonsTotal) with food discountPercent applied.
+     */
+    public static BigDecimal calculateItemUnitPrice(
+            BigDecimal basePrice,
+            BigDecimal variantPrice,
+            BigDecimal addonsTotal,
+            BigDecimal discountPercent) {
+        BigDecimal combined = (basePrice != null ? basePrice : BigDecimal.ZERO)
+                .add(variantPrice != null ? variantPrice : BigDecimal.ZERO)
+                .add(addonsTotal != null ? addonsTotal : BigDecimal.ZERO);
+        return applyDiscount(combined, discountPercent);
+    }
+
     public static BigDecimal calculateTaxComponent(BigDecimal mrpPrice, BigDecimal taxRatePercent) {
         if (mrpPrice == null || taxRatePercent == null) {
             return BigDecimal.ZERO;

@@ -5,6 +5,7 @@ import { MenuPage } from '../pages/customer/MenuPage';
 import { CartPage } from '../pages/customer/CartPage';
 import { CheckoutPage } from '../pages/customer/CheckoutPage';
 import { CustomerOrdersPage } from '../pages/customer/CustomerOrdersPage';
+import { OrderDetailsPage } from '../pages/customer/OrderDetailsPage';
 import { CustomerProfilePage } from '../pages/customer/CustomerProfilePage';
 import { ProtectedRoute } from './ProtectedRoute';
 import { Role } from '../types';
@@ -17,7 +18,7 @@ export const CustomerRoutes = (
     <Route element={<ProtectedRoute allowedRoles={[Role.CUSTOMER, Role.OWNER, Role.ADMIN, Role.DELIVERY_PARTNER]} />}>
       <Route path="checkout" element={<CheckoutPage />} />
       <Route path="orders" element={<CustomerOrdersPage />} />
-      <Route path="orders/:id" element={<CustomerOrdersPage />} />
+      <Route path="orders/:id" element={<OrderDetailsPage />} />
       <Route path="profile" element={<CustomerProfilePage />} />
       <Route path="profile/addresses" element={<CustomerProfilePage />} />
     </Route>

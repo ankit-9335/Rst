@@ -27,6 +27,9 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.env.Environment;
+import org.springframework.core.env.Profiles;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -50,6 +53,7 @@ public class PaymentServiceImpl implements PaymentService {
     private final ObjectMapper objectMapper;
     private final com.dalchini.notification.service.NotificationService notificationService;
     private final PaymentFailureAuditService paymentFailureAuditService;
+    private final Environment environment;
 
     @Value("${app.razorpay.key-id:}")
     private String razorpayKeyId;
@@ -132,6 +136,15 @@ public class PaymentServiceImpl implements PaymentService {
 
         if (payment.getRazorpayOrderId() == null || !payment.getRazorpayOrderId().equals(request.getRazorpayOrderId())) {
             throw new BadRequestException("Razorpay order ID does not match the initiated payment");
+        }
+
+        if (environment != null && environment.acceptsProfiles(Profiles.of("prod"))) {
+            if (request.getRazorpayOrderId().startsWith("order_mock_")
+                    || request.getRazorpayPaymentId().startsWith("pay_mock_")
+                    || request.getRazorpayPaymentId().startsWith("pay_demo_")
+                    || "mock_signature".equalsIgnoreCase(request.getRazorpaySignature())) {
+                throw new BadRequestException("Mock payments are not permitted in production");
+            }
         }
 
         boolean isValidSignature = paymentGateway.verifySignature(
@@ -302,6 +315,12 @@ public class PaymentServiceImpl implements PaymentService {
     @Override
     @Transactional
     public void processWebhook(String payload, String signatureHeader) {
+        processWebhook(payload, signatureHeader, null);
+    }
+
+    @Override
+    @Transactional
+    public void processWebhook(String payload, String signatureHeader, String eventIdHeader) {
         if (!paymentGateway.verifyWebhookSignature(payload, signatureHeader)) {
             log.warn("Rejected webhook with invalid or missing signature");
             throw new BadRequestException("Invalid webhook signature");
@@ -310,8 +329,10 @@ public class PaymentServiceImpl implements PaymentService {
         try {
             JsonNode rootNode = objectMapper.readTree(payload);
             String eventType = rootNode.path("event").asText("");
-            String eventId = rootNode.has("event_id") ? rootNode.path("event_id").asText()
-                    : (rootNode.has("id") ? rootNode.path("id").asText() : computeDeterministicEventId(eventType, payload));
+            String eventId = (eventIdHeader != null && !eventIdHeader.isBlank())
+                    ? eventIdHeader.trim()
+                    : (rootNode.has("event_id") ? rootNode.path("event_id").asText()
+                        : (rootNode.has("id") ? rootNode.path("id").asText() : computeDeterministicEventId(eventType, payload)));
 
             // Idempotency check
             if (processedWebhookEventRepository.existsByEventId(eventId)) {
@@ -407,7 +428,11 @@ public class PaymentServiceImpl implements PaymentService {
                     .payload(payload)
                     .processedAt(LocalDateTime.now())
                     .build();
-            processedWebhookEventRepository.save(event);
+            try {
+                processedWebhookEventRepository.save(event);
+            } catch (DataIntegrityViolationException dup) {
+                log.info("Webhook event {} already recorded concurrently, skipping.", eventId);
+            }
 
         } catch (Exception e) {
             log.error("Failed to process payment webhook: {}", e.getMessage(), e);
